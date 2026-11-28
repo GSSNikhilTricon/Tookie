@@ -7,3 +7,6 @@ config.json
 acme-lending/data.json
 
 node_modules/
+
+# IDE settings
+.idea/
