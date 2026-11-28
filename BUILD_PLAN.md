@@ -70,6 +70,17 @@ Person 3 writes them; Person 1's AI and Person 4's runner read them.
 - `verify` (writes only): a read-back call plus the condition that proves the change happened.
 - A workflow may have both `steps` (page mode) and `calls` (chat mode). The panel uses `calls` by default and offers "Show me on the page" when `steps` exist.
 
+**As built (4.10–4.11):** copy `steer/workflows/loan_conditions.json` (read, table), `loan_summary.json` (read, card) or `add_condition.json` (write, with `verify`).
+
+- `find` is an item inside `calls` (or `verify.calls`): `{ "find": { "from", "where", "as", "option", "failMessage" }, "label" }`. `where` tries an exact match (case-insensitive) first, then "contains". `option` is the button text when several records match (templated against each record).
+- `verify`: `{ "calls": [...] }`, using the same item format. If any of these fail, the panel says the change was sent but not confirmed.
+- `show`: `title`, `link` (the "Open in Acme" link) and either:
+  - `table` (path to a list) with `columns: [{ label, path | template, pill, format }]`, optional `filter` (empty or "All" is ignored) and `empty`;
+  - `card` (path to a record) with `fields: [{ label, path | template, pill, format, from: "root" }]`.
+
+  `format` is `money` or `date`. `from: "root"` reads from all saved responses, not just the card's record.
+- Every `label`, `path`, `body` and `show` text is templated with params plus everything saved with `as`.
+
 ### Contract 3: knowledge doc (`knowledge/*.md`)
 
 Person 2 writes them; Person 1's code reads them.
@@ -167,7 +178,7 @@ Person 2 writes them; Person 1's code reads them.
 | 4.11 | **(chat mode)** Result rendering: tables and cards from `show`; first 10 rows plus a count; status pills; a "Show me on the page" button that starts page mode when the workflow has `steps`. | Results are readable in a screenshot; "Show me on the page" works for Add a condition. |
 | 4.12 | **(chat mode)** Bigger chat view: an expand button that makes the panel full height and wider, so tables fit. | A 5-column table fits without horizontal scrolling when expanded. |
 
-**Status:** 4.1, 4.2 and 4.3 are done and tested, on branch `person4-panel`. Next: 4.10 and 4.11, so Person 3 has a working template for chat-mode workflows.
+**Status:** 4.1–4.3 and 4.10–4.12 are done and tested, on branch `person4-panel`. Templates for Person 3 are `loan_conditions.json`, `loan_summary.json` and `add_condition.json`. Next: 4.5–4.7.
 
 **Must not change:** how the panel reads Contract 1; ask Person 1 before relying on a new field.
 
