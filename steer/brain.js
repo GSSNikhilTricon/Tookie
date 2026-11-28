@@ -25,8 +25,18 @@ export function loadKnowledge() {
   return fs.readdirSync(dir).filter((f) => /\.(md|txt)$/.test(f)).map((f) => {
     const text = fs.readFileSync(path.join(dir, f), 'utf8');
     const title = (text.match(/^#\s+(.+)$/m) || [])[1] || f;
-    return { id: f.replace(/\.(md|txt)$/, ''), title, text };
+    const rolesMatch = text.match(/^Roles:\s*(.+)$/mi);
+    const roles = rolesMatch
+      ? rolesMatch[1].split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
+      : null;
+    return { id: f.replace(/\.(md|txt)$/, ''), title, roles, text };
   });
+}
+
+export function filterByRole(docs, role) {
+  if (!role) return docs;
+  const r = String(role).toLowerCase().trim();
+  return docs.filter((d) => !d.roles || d.roles.includes(r));
 }
 
 const todayInfo = () => {
@@ -41,6 +51,7 @@ const transcript = (history) => history.map((m) => `${m.role === 'user' ? 'User'
 function catalog(workflows) {
   return workflows.map((w) => ({
     id: w.id,
+    kind: w.kind === 'read' ? 'read' : 'write',
     name: w.name,
     kind: w.kind || 'write',
     description: w.description,
@@ -69,6 +80,7 @@ Rules:
 - "action" whenever the user asks you to do something one of the workflows covers, even if details are missing. Missing details are fine: leave them out of params and the app will ask for them. Never turn a request to do something into a question.
 - Workflows with kind "read" fetch live data from the app (loans, conditions, budgets). When a request asks about a specific loan's current data ("What conditions are open on Priya's loan?"), use the read workflow, not a question: live data beats documents.
 - "question" for questions about policy, process, people or history. "question_and_action" when they ask both.
+- Follow-ups like "do the same for <person>" after an earlier action in the conversation: reuse the same workflow_id and previous params, updating only the fields changed in the latest message.
 - params: include only values the user stated or clearly implied anywhere in the conversation. Never invent or guess values; leave unknown ones out.
 - choice params: use the exact option text. dates: YYYY-MM-DD, resolved against today. numbers: digits only (12k -> 12000).
 - list params: an array of objects with the listed item fields.
@@ -151,40 +163,102 @@ function missingQuestion(workflow, missing, problems) {
 
 const normalize = (s) => String(s).toLowerCase().replace(/[“”"’']/g, "'").replace(/\s+/g, ' ').trim();
 
+const STOP_WORDS = new Set([
+  'the', 'is', 'are', 'was', 'were', 'what', 'whats', 'when', 'where', 'who', 'why', 'how',
+  'a', 'an', 'and', 'or', 'for', 'to', 'in', 'on', 'of', 'with', 'by', 'do', 'does', 'did',
+  'can', 'could', 'would', 'should', 'our', 'we', 'i', 'me', 'my', 'you', 'your', 'it', 'its',
+  'this', 'that', 'these', 'those', 'about', 'from', 'be', 'been', 'have', 'has', 'had', 'not',
+]);
+
+function tokenize(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+}
+
+export function selectRelevantDocs(query, docs, limit = 2) {
+  if (docs.length <= limit) return docs;
+  const qNorm = normalize(query);
+  const tokens = [...new Set(tokenize(query))];
+
+  const scored = docs.map((doc, idx) => {
+    const titleNorm = normalize(doc.title);
+    const titleWords = new Set(tokenize(doc.title));
+    const textLower = doc.text.toLowerCase();
+
+    let score = 0;
+    if (titleNorm && qNorm.includes(titleNorm)) score += 1000;
+    for (const t of tokens) {
+      if (titleWords.has(t)) score += 3;
+      if (textLower.includes(t)) score += 1;
+    }
+    return { doc, score, idx };
+  });
+
+  scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+  return scored.slice(0, limit).map((s) => s.doc);
+}
+
+function verifyQuotes(rawSources, docs) {
+  const sources = [];
+  for (const s of rawSources || []) {
+    const doc = docs.find((d) => d.id === s.doc) || docs.find((d) => normalize(d.text).includes(normalize(s.quote)));
+    if (doc && s.quote && normalize(doc.text).includes(normalize(s.quote))) {
+      sources.push({ title: doc.title, quote: s.quote });
+    }
+  }
+  return { sources, unverified: (rawSources || []).length - sources.length };
+}
+
 export async function answer(history, docs) {
   const system = `You answer questions for Acme Lending staff using only the documents provided.
 Reply with only this JSON object:
-{"answered": true | false, "answer": "<answer, under 120 words>", "sources": [{"doc": "<document id>", "quote": "<a sentence or phrase copied word for word from that document>"}]}
+{"answered": true | false, "answer": "<answer, under 120 words>", "sources": [{"doc": "<document id>", "quote": "<a short verbatim quote, one sentence or less, copied word for word from that document>"}]}
 
 Rules:
-- Use only facts in the documents. If they don't contain the answer, set answered to false and say you don't know, naming who might (from the documents) if possible.
-- Every fact in the answer must be backed by a quote. Copy quotes exactly; don't paraphrase them.
+- Use only facts in the documents. If they don't contain the answer, set answered to false and say you don't know. Only name a person who might know if the documents explicitly link that person to the topic of the question; otherwise do not guess or suggest a name.
+- If the message includes both a question and a request to perform an action in the app, answer only the question part from the documents.
+- Every fact in the answer must be backed by a quote. Copy quotes word for word from the document, keeping each quote short (one sentence or less); never paraphrase.
 - 1 to 3 sources.`;
 
   const docBlock = docs.map((d) => `<document id="${d.id}" title="${d.title}">\n${d.text}\n</document>`).join('\n\n');
   const user = `${docBlock}\n\nConversation so far:\n${transcript(history.slice(0, -1)) || '(none)'}\n\nQuestion:\n${history[history.length - 1].text}`;
-  const { data, ms } = await completeJson({ system, messages: [{ role: 'user', content: user }], maxTokens: 1500 });
+  const messages = [{ role: 'user', content: user }];
+  let { data, ms } = await completeJson({ system, messages, maxTokens: 1500 });
+  let { sources, unverified } = verifyQuotes(data.sources, docs);
 
-  // Keep only quotes that really appear in the named document.
-  const sources = [];
-  for (const s of data.sources || []) {
-    const doc = docs.find((d) => d.id === s.doc) || docs.find((d) => normalize(d.text).includes(normalize(s.quote)));
-    if (doc && s.quote && normalize(doc.text).includes(normalize(s.quote))) sources.push({ title: doc.title, quote: s.quote });
+  // Re-ask once if the model answered but none of its quotes verified.
+  if (data.answered && sources.length === 0) {
+    const retry = await completeJson({
+      system,
+      messages: [
+        ...messages,
+        { role: 'assistant', content: JSON.stringify(data) },
+        { role: 'user', content: 'None of your quotes matched the document text word-for-word. Reply again with only the JSON object, using exact verbatim quotes (one sentence or less) copied directly from the documents.' },
+      ],
+      maxTokens: 1500,
+    });
+    ms += retry.ms;
+    data = retry.data;
+    ({ sources, unverified } = verifyQuotes(data.sources, docs));
   }
-  const unverified = (data.sources || []).length - sources.length;
+
   return { answered: !!data.answered, text: data.answer || '', sources, unverifiedQuotes: unverified, ms };
 }
 
 // ---------- one chat turn ----------
 
-export async function chatTurn(history) {
-  const workflows = loadWorkflows();
-  const docs = loadKnowledge();
+export async function chatTurn(history, { role, docs: customDocs, workflows: customWorkflows } = {}) {
+  const workflows = customWorkflows || loadWorkflows();
+  const docs = filterByRole(customDocs || loadKnowledge(), role);
   const r = await route(history, workflows, docs);
   const out = { intent: r.intent, reply: r.reply, timings: { routeMs: r.ms } };
 
   if (r.intent === 'question' || r.intent === 'question_and_action') {
-    const a = await answer(history, docs);
+    const relevantDocs = selectRelevantDocs(history[history.length - 1].text, docs, 2);
+    const a = await answer(history, relevantDocs);
     out.timings.answerMs = a.ms;
     out.answer = {
       text: a.answered && !a.sources.length ? `${a.text}\n\n(I couldn't verify a source for this, so double-check it.)` : a.text,
@@ -197,6 +271,7 @@ export async function chatTurn(history) {
   if (r.intent === 'action' || r.intent === 'question_and_action') {
     const wf = workflows.find((w) => w.id === r.workflow_id);
     if (wf) {
+      const kind = wf.kind === 'read' ? 'read' : 'write';
       const { params, missing, problems } = checkParams(wf, r.params);
       out.action = {
         workflowId: wf.id,
