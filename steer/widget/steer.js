@@ -742,46 +742,67 @@
     <style>
       :host { all: initial; }
       * { box-sizing: border-box; font-family: Inter, "Segoe UI", system-ui, sans-serif; }
-      .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; width: 56px; height: 56px; padding: 0; background: #fff; border: 2px solid #111827; border-radius: 50%; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; overflow: visible; }
+      .fab-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; display: flex; flex-direction: column; align-items: center; user-select: none; }
+      .fab-parabola-svg { width: 96px; height: 26px; margin-bottom: -2px; overflow: visible; cursor: pointer; transition: transform 0.2s ease; }
+      .fab-wrap:hover .fab-parabola-svg { transform: translateY(-2px); }
+      .fab-parabola-text { font-size: 11px; font-weight: 700; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: 1.2px; fill: #111827; paint-order: stroke fill; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; text-transform: uppercase; }
+      .panel.dark ~ .fab-wrap .fab-parabola-text { fill: #f9fafb; stroke: #0f1117; }
+      .fab { position: relative; width: 56px; height: 56px; padding: 0; background: #fff; border: 2px solid #111827; border-radius: 50%; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; overflow: visible; transition: transform 0.2s; }
+      .fab:hover { transform: scale(1.05); }
       .fab img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
       .fab-badge { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; background: #1f5eff; }
       .fab-badge.await { background: #d97706; }
       .fab-badge[hidden] { display: none; }
-      .panel { position: fixed; right: 20px; bottom: 76px; z-index: 2147483000; width: 400px; max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px)); background: #fff; color: #1c2430; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
+      .panel { position: fixed; right: 20px; bottom: 76px; z-index: 2147483000; width: 400px; max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px)); background: #fff; color: #1c2430; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; border: 1px solid #dde1e7; }
       .panel[hidden] { display: none; }
       header { background: #111827; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: grab; user-select: none; touch-action: none; }
       header.dragging { cursor: grabbing; }
-      header b { font-size: 15px; }
-      header small { opacity: .7; }
+      .hdr-left { display: flex; align-items: center; gap: 10px; }
+      .hdr-avatar { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #fff; border: 1.5px solid #374151; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .hdr-avatar img { width: 100%; height: 100%; object-fit: cover; }
+      .hdr-info b { font-size: 15px; font-weight: 600; color: #fff; display: block; line-height: 1.2; }
+      .hdr-info small { font-size: 11px; opacity: .75; color: #e5e7eb; display: block; }
+      header .hbtns { display: flex; gap: 6px; align-items: center; }
+      header .b { background: transparent; color: #fff; border: 1px solid #374151; border-radius: 6px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+      header .b:hover { background: #1f2937; }
+      header .b.active { background: #1f5eff; border-color: #1f5eff; }
+      header .b.icon-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 13px; }
       .body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; }
-      .msg { padding: 9px 12px; border-radius: 10px; max-width: 92%; line-height: 1.45; white-space: pre-wrap; }
+      
+      .msg-bot-row { display: flex; align-items: flex-start; gap: 8px; max-width: 95%; align-self: flex-start; }
+      .penguin-avatar { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 1px solid #dde1e7; flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; margin-top: 2px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+      .penguin-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .msg { padding: 9px 12px; border-radius: 10px; max-width: 92%; line-height: 1.45; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
       .msg.user { background: #1f5eff; color: #fff; align-self: flex-end; }
-      .msg.bot { background: #fff; border: 1px solid #e3e6eb; align-self: flex-start; }
-      .msg.note { background: #fff6e0; color: #6b4a00; align-self: stretch; font-size: 13px; }
-      .typing { display: flex; gap: 4px; padding: 12px 14px; }
+      .msg.bot { background: #fff; border: 1px solid #e3e6eb; color: #1c2430; align-self: flex-start; flex: 1; }
+      .msg.note { background: #fff6e0; color: #6b4a00; border: 1px solid #fde68a; border-radius: 10px; align-self: stretch; font-size: 13px; }
+      .typing { display: flex; gap: 4px; padding: 8px 12px; background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; }
       .typing span { width: 7px; height: 7px; border-radius: 50%; background: #98a1ae; animation: steer-dot 1s infinite ease-in-out; }
       .typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
       @keyframes steer-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
       button:disabled, input:disabled, textarea:disabled { opacity: .6; cursor: progress; }
       .sources { margin-top: 8px; border-top: 1px solid #eef0f3; padding-top: 6px; font-size: 12px; color: #5d6878; }
       .sources q { display: block; margin: 4px 0 0; font-style: italic; }
-      .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; }
-      .card h4 { margin: 0 0 8px; font-size: 14px; }
+      .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; color: #1c2430; }
+      .card h4 { margin: 0 0 8px; font-size: 14px; color: #1c2430; }
       .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: 13px; margin-bottom: 10px; }
-      .kv dt { color: #5d6878; } .kv dd { margin: 0; font-weight: 500; }
+      .kv dt { color: #5d6878; } .kv dd { margin: 0; font-weight: 500; color: #1c2430; }
       .row { display: flex; gap: 8px; flex-wrap: wrap; }
-      button.b { border: 1px solid #dde1e7; background: #fff; border-radius: 8px; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 13px; }
+      button.b { border: 1px solid #dde1e7; background: #fff; border-radius: 8px; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 13px; color: #1c2430; }
+      button.b:hover { background: #f3f4f6; }
       button.p { background: #1f5eff; border-color: #1f5eff; color: #fff; }
+      button.p:hover { background: #1749cc; }
       button.d { color: #c62f2f; }
       .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
       .steps li { display: flex; gap: 8px; align-items: flex-start; }
-      .steps .i { width: 18px; text-align: center; flex: none; }
+      .steps .i { width: 18px; text-align: center; flex: none; color: #5d6878; }
       .steps .m { color: #c62f2f; font-size: 12px; margin-top: 2px; }
       .steps .m.a { color: #8a5a00; }
       .steps li.pending { color: #98a1ae; }
-      .steps li.running { font-weight: 600; }
+      .steps li.running { font-weight: 600; color: #1f5eff; }
+      .steps li.done .i { color: #1f8a4c; }
       footer { border-top: 1px solid #e3e6eb; padding: 10px; display: flex; align-items: flex-end; gap: 8px; background: #fff; }
-      footer textarea { flex: 1; min-width: 0; border: 1px solid #dde1e7; border-radius: 8px; padding: 9px 11px; font-size: 14px; font-family: inherit; line-height: 1.35; resize: none; overflow-y: hidden; min-height: 38px; max-height: 140px; box-sizing: border-box; }
+      footer textarea { flex: 1; min-width: 0; border: 1px solid #dde1e7; border-radius: 8px; padding: 9px 11px; font-size: 14px; font-family: inherit; line-height: 1.35; resize: none; overflow-y: hidden; min-height: 38px; max-height: 140px; box-sizing: border-box; background: #fff; color: #1c2430; }
       footer textarea::placeholder { font-size: 13px; color: #8a94a6; }
       #mic { flex: none; padding: 7px 10px; font-size: 15px; line-height: 1; }
       #mic.listening { background: #fdecec; border-color: #c62f2f; color: #c62f2f; animation: steer-pulse 1.2s infinite; }
@@ -805,16 +826,13 @@
       .resizer.sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
       .resizer.se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
       .panel.wide .resizer { display: none; }
-      header .hbtns { display: flex; gap: 6px; align-items: center; }
-      header .b { background: transparent; color: #fff; border-color: #374151; }
-      header .b.active { background: #1f5eff; border-color: #1f5eff; }
       .result { align-self: stretch; }
       .result .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
       .result h4 { margin: 0; }
       .tw { overflow-x: auto; border: 1px solid #eef0f3; border-radius: 8px; }
       table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
       table.t th { text-align: left; background: #f3f5f8; color: #5d6878; font-weight: 600; padding: 6px 8px; white-space: nowrap; }
-      table.t td { padding: 6px 8px; border-top: 1px solid #eef0f3; vertical-align: top; }
+      table.t td { padding: 6px 8px; border-top: 1px solid #eef0f3; vertical-align: top; color: #1c2430; }
       .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 10px; }
       .tile { border: 1px solid #e3e7ee; border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
       .tile .tv { font-size: 17px; font-weight: 700; } .tile .tl { font-size: 11px; color: #5d6878; margin-top: 2px; }
@@ -844,20 +862,130 @@
       .gl { font-size: 12px; background: #f7f8fa; border-radius: 6px; padding: 8px; margin-top: 4px; line-height: 1.5; }
       .gl mark, .chk mark { background: #ffe58a; padding: 0 2px; border-radius: 2px; }
       .chk summary { font-size: 12px; margin-top: 4px; }
+
+      /* Reference style: luminous thinking orb */
+      .thinking-row { display: flex; align-items: flex-start; gap: 12px; align-self: flex-start; max-width: 95%; margin-top: 2px; }
+      .thinking-orb { position: relative; width: 30px; height: 30px; flex-shrink: 0; margin-top: 2px; }
+      .orb-layer { position: absolute; border-radius: 50%; animation: orb-breathe 2.6s ease-in-out infinite alternate; }
+      .orb-1 { width: 22px; height: 22px; top: 0; left: 0; background: radial-gradient(circle at 35% 35%, rgba(59,130,246,0.9), rgba(99,102,241,0.5) 50%, rgba(147,197,253,0.15) 80%, transparent 100%); box-shadow: 0 0 10px rgba(99, 102, 241, 0.35); }
+      .orb-2 { width: 20px; height: 20px; bottom: 0; right: 0; background: radial-gradient(circle at 40% 40%, rgba(139,92,246,0.85), rgba(217,70,239,0.45) 50%, rgba(192,132,252,0.1) 80%, transparent 100%); box-shadow: 0 0 10px rgba(217, 70, 239, 0.3); animation-delay: -0.9s; }
+      .orb-3 { width: 18px; height: 18px; top: 4px; left: 6px; background: radial-gradient(circle at 45% 45%, rgba(14,165,233,0.9), rgba(99,102,241,0.3) 60%, transparent 100%); animation-delay: -1.8s; }
+      @keyframes orb-breathe { 0% { transform: scale(0.9) translate(0, 0); opacity: 0.8; } 100% { transform: scale(1.1) translate(1px, -1px); opacity: 1; } }
+      .thinking-meta { flex: 1; }
+      .thinking-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.4; }
+      .thread-line { margin-left: 6px; padding-left: 14px; border-left: 1.5px solid #cbd5e1; margin-top: 6px; }
+      .thinking-sub { font-size: 13px; color: #64748b; line-height: 1.45; }
+
+      /* Reference style: modern pill input container */
+      footer { border-top: 1px solid #e2e8f0; padding: 10px 14px; display: flex; align-items: center; background: #fff; }
+      .input-pill { display: flex; flex: 1; align-items: center; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 28px; padding: 4px 6px 4px 10px; gap: 6px; transition: border-color .2s, box-shadow .2s; }
+      .input-pill:focus-within { border-color: #94a3b8; background: #fff; box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.05); }
+      .input-pill textarea { flex: 1; min-width: 0; background: transparent; border: none; color: #0f172a; font-size: 14px; font-family: inherit; line-height: 1.35; resize: none; overflow-y: hidden; min-height: 24px; max-height: 120px; padding: 5px 0; outline: none; }
+      .input-pill textarea::placeholder { font-size: 13.5px; color: #94a3b8; }
+      .attach-btn, .mic-btn { background: transparent; border: none; color: #64748b; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 6px; border-radius: 50%; font-size: 14px; line-height: 1; }
+      .attach-btn:hover, .mic-btn:hover { color: #0f172a; }
+      .mic-btn.listening { color: #ef4444; animation: steer-pulse 1.2s infinite; }
+      .send-btn { width: 32px; height: 32px; border-radius: 50%; background: #0f172a; border: none; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background .15s; }
+      .send-btn:hover:not(:disabled) { background: #2563eb; }
+      .send-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+      /* ---------- Dark mode overrides (active when toggled from navbar) ---------- */
+      .panel.dark { background: #0f1115; color: #e5e7eb; border-color: rgba(255,255,255,0.08); box-shadow: 0 24px 64px rgba(0,0,0,.65); }
+      .panel.dark header { background: #14171e; border-bottom: 1px solid rgba(255,255,255,0.06); }
+      .panel.dark header .b { border-color: rgba(255,255,255,0.12); color: #c0c6d2; }
+      .panel.dark header .b:hover { background: #282e3c; color: #fff; }
+      .panel.dark .body { background: #0f1115; }
+      .panel.dark .penguin-avatar { background: #1c202a; border-color: rgba(255,255,255,0.15); }
+      .panel.dark .msg.bot { color: #e2e6ee; }
+      .panel.dark .msg.user { background: #21252f; border: 1px solid rgba(255,255,255,0.08); color: #f4f5f8; }
+      .panel.dark .msg.note { background: rgba(234, 179, 8, 0.12); border-color: rgba(234, 179, 8, 0.3); color: #fde047; }
+      .panel.dark footer { background: #0f1115; border-color: rgba(255,255,255,0.06); }
+      .panel.dark .input-pill { background: #181a22; border-color: rgba(255,255,255,0.1); }
+      .panel.dark .input-pill textarea { color: #fff; }
+      .panel.dark .input-pill textarea::placeholder { color: #6c7382; }
+      .panel.dark .attach-btn, .panel.dark .mic-btn { color: #8b92a2; }
+      .panel.dark .attach-btn:hover, .panel.dark .mic-btn:hover { color: #fff; }
+      .panel.dark .send-btn { background: #2563eb; color: #fff; }
+      .panel.dark .card { background: #161820; border-color: rgba(255,255,255,0.08); color: #e2e6ee; }
+      .panel.dark .card h4 { color: #fff; }
+      .panel.dark .kv dt { color: #8a92a2; }
+      .panel.dark .kv dd { color: #f1f3f7; }
+      .panel.dark button.b { background: #20242e; border-color: rgba(255,255,255,0.12); color: #e5e9f0; }
+      .panel.dark button.b:hover { background: #2b313e; }
+      .panel.dark button.p { background: #2563eb; border-color: #2563eb; color: #fff; }
+      .panel.dark button.d { color: #f87171; border-color: rgba(248, 113, 113, 0.3); }
+      .panel.dark .tw { border-color: rgba(255,255,255,0.08); }
+      .panel.dark table.t th { background: #1c1f29; color: #8a92a2; }
+      .panel.dark table.t td { border-top-color: rgba(255,255,255,0.06); color: #d8dde6; }
+      .panel.dark .pill { background: rgba(255,255,255,0.08); color: #c4c9d4; }
+      .panel.dark .pill.open, .panel.dark .pill.submitted, .panel.dark .pill.pending, .panel.dark .pill.under-review { background: rgba(234, 179, 8, 0.15); color: #fde047; }
+      .panel.dark .pill.satisfied, .panel.dark .pill.paid, .panel.dark .pill.funded, .panel.dark .pill.approved, .panel.dark .pill.cleared { background: rgba(34, 197, 94, 0.15); color: #86efac; }
+      .panel.dark .pill.rejected, .panel.dark .pill.declined, .panel.dark .pill.overdue { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
+      .panel.dark a.lnk { color: #60a5fa; }
+      .panel.dark .thinking-title { color: #f1f3f7; }
+      .panel.dark .thread-line { border-left-color: rgba(255, 255, 255, 0.15); }
+      .panel.dark .thinking-sub { color: rgba(255, 255, 255, 0.45); }
     </style>
-    <button class="fab" id="fab" title="Open Tookie" aria-label="Open Tookie"><img src="${BASE}/tookie-icon.png" alt="Tookie"><span class="fab-badge" id="fabBadge" hidden></span></button>
+    <div class="fab-wrap" id="fabWrap">
+      <svg class="fab-parabola-svg" id="fabArc" viewBox="0 0 110 32" aria-hidden="true">
+        <path id="parabolaPath" d="M 6,30 Q 55,2 104,30" fill="none" />
+        <text class="fab-parabola-text">
+          <textPath href="#parabolaPath" startOffset="50%" text-anchor="middle">
+            Ask Tookie
+          </textPath>
+        </text>
+      </svg>
+      <button class="fab" id="fab" title="Ask Tookie" aria-label="Open Ask Tookie"><img src="${BASE}/tookie-icon.png" alt="Tookie"><span class="fab-badge" id="fabBadge" hidden></span></button>
+    </div>
     <section class="panel" id="panel" hidden>
       <div class="resizer n" data-dir="n"></div><div class="resizer s" data-dir="s"></div>
       <div class="resizer e" data-dir="e"></div><div class="resizer w" data-dir="w"></div>
       <div class="resizer nw" data-dir="nw"></div><div class="resizer ne" data-dir="ne"></div>
       <div class="resizer sw" data-dir="sw"></div><div class="resizer se" data-dir="se"></div>
-      <header><div><b>Tookie</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><select id="who" title="Sign in as (demo)" style="font-size:12px;border-radius:6px;padding:3px;max-width:120px"></select><button class="b" id="wfBtn" title="Test workflows">Workflows</button><button class="b" id="wide" title="Maximize">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
+      <header>
+        <div class="hdr-left">
+          <div class="hdr-avatar"><img src="${BASE}/tookie-icon.png" alt="🐧"></div>
+          <div class="hdr-info"><b>Tookie</b><small>AI Loan Assistant</small></div>
+        </div>
+        <div class="hbtns">
+          <select id="who" title="Sign in as (demo)" style="font-size:12px;border-radius:6px;padding:3px;max-width:120px"></select>
+          <button class="b icon-btn" id="refreshBtn" title="Reset chat / reconnect">↻</button>
+          <button class="b" id="wfBtn" title="Test workflows">Workflows</button>
+          <button class="b icon-btn" id="wide" title="Maximize">⤢</button>
+          <button class="b icon-btn" id="close" title="Close">✕</button>
+        </div>
+      </header>
       <div class="body" id="body"></div>
-      <footer><button class="b" id="attach" title="Upload documents to start a loan">Upload</button><input type="file" id="files" accept=".pdf,.txt,.md" multiple hidden><textarea id="input" rows="1" placeholder="Ask a question or request a task…"></textarea><button class="b" id="mic" title="Speak your message" aria-label="Speak your message">🎤</button><button class="b p" id="send">Send</button></footer>
+      <footer>
+        <div class="input-pill">
+          <button class="attach-btn" id="attach" title="Upload documents to start a loan">📎</button>
+          <input type="file" id="files" accept=".pdf,.txt,.md" multiple hidden>
+          <textarea id="input" rows="1" placeholder="Ask Tookie…"></textarea>
+          <button class="mic-btn" id="mic" title="Speak your message" aria-label="Speak your message">🎤</button>
+          <button class="send-btn" id="send" title="Send" aria-label="Send">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
+        </div>
+      </footer>
     </section>`;
 
   const $ = (id) => root.getElementById(id);
   const panel = $('panel');
+
+  function updateTheme() {
+    let isDark = false;
+    try {
+      isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+        || document.documentElement.classList.contains('dark')
+        || localStorage.getItem('acme.theme') === 'dark';
+    } catch {}
+    panel.classList.toggle('dark', !!isDark);
+  }
+  window.addEventListener('themechange', updateTheme);
+  window.addEventListener('storage', (e) => { if (e.key === 'acme.theme') updateTheme(); });
+  new MutationObserver(updateTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+  updateTheme();
+
   const header = panel.querySelector('header');
   const clampPos = (left, top) => ({
     left: Math.min(Math.max(8, left), Math.max(8, window.innerWidth - panel.offsetWidth - 8)),
@@ -888,7 +1016,7 @@
     panel.style.width = `${Math.min(Math.max(320, size.width), window.innerWidth - 16)}px`;
     panel.style.height = `${Math.min(Math.max(300, size.height), window.innerHeight - 16)}px`;
   };
-  $('fab').addEventListener('click', () => {
+  const togglePanel = () => {
     panel.hidden = !panel.hidden;
     save(KEY.open, !panel.hidden);
     if (!panel.hidden) {
@@ -896,7 +1024,9 @@
       if (savedPos()) applyPos(savedPos());
     }
     render();
-  });
+  };
+  $('fab').addEventListener('click', togglePanel);
+  if ($('fabArc')) $('fabArc').addEventListener('click', togglePanel);
   $('close').addEventListener('click', () => { panel.hidden = true; save(KEY.open, false); });
   if (load(KEY.open)) { panel.hidden = false; applySize(savedSize()); applyPos(savedPos()); }
   const setWide = (on) => {
@@ -1195,7 +1325,8 @@
       if (m.proposal) {
         const wf = workflows.find((w) => w.id === m.proposal.workflowId);
         if (!wf) return '';
-        return (m.text ? `<div class="msg bot">${esc(m.text)}</div>` : '') + (m.proposal.used ? '' : previewCard(wf, m.proposal.params, i));
+        const botText = m.text ? `<div class="msg-bot-row"><div class="penguin-avatar"><img src="${BASE}/tookie-icon.png" alt="🐧"></div><div class="msg bot">${esc(m.text)}</div></div>` : '';
+        return botText + (m.proposal.used ? '' : previewCard(wf, m.proposal.params, i));
       }
       if (m.intake) {
         const wf = workflows.find((w) => w.id === m.intake.workflowId);
@@ -1204,9 +1335,28 @@
       }
       const sources = m.sources && m.sources.length
         ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
+      if (m.role === 'bot') {
+        return `<div class="msg-bot-row"><div class="penguin-avatar"><img src="${BASE}/tookie-icon.png" alt="🐧"></div><div class="msg bot">${esc(m.text)}${sources}</div></div>`;
+      }
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
     });
-    if (thinking) parts.push('<div class="msg bot typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>');
+    if (thinking) {
+      parts.push(`
+        <div class="thinking-row">
+          <div class="thinking-orb">
+            <div class="orb-layer orb-1"></div>
+            <div class="orb-layer orb-2"></div>
+            <div class="orb-layer orb-3"></div>
+          </div>
+          <div class="thinking-meta">
+            <div class="thinking-title">Thinking…</div>
+            <div class="thread-line">
+              <div class="thinking-sub">Consulting credit policy & guidelines…</div>
+            </div>
+          </div>
+        </div>
+      `);
+    }
     if (serverError) parts.push(`<div class="msg note">${esc(serverError)}</div>`);
     if (apiRun) parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(apiRun.name)}</h4><span class="status running">Working</span></div>${callSteps(apiRun.log)}</div>`);
     if (run) parts.push(runCard(run));
@@ -1214,7 +1364,7 @@
     if (intakeBusy) parts.push('<div class="msg note">Reading your documents…</div>');
     parts.push(appsSection());
     if (showWorkflows) {
-      parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">Test workflows (no AI needed)</h4><button class="b" id="closeWf">Close</button></div>
+      parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">Workflows (no AI needed)</h4><button class="b" id="closeWf">Close</button></div>
         ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
       </div>`);
     }
@@ -1468,17 +1618,43 @@
     }
   });
 
-  // ---------- start ----------
-  api('/api/workflows').then((list) => {
-    workflows = list;
+  function cleanConnectionErrors() {
+    const c = chat().filter((m) => !(m.role === 'note' && /^Can't reach the (?:Steer|Tookie) server at /.test(m.text || '')));
+    if (c.length !== chat().length) save(KEY.chat, c);
+  }
+
+  function fetchWorkflows(retryCount = 0) {
+    return api('/api/workflows')
+      .then((list) => {
+        workflows = list;
+        serverError = '';
+        cleanConnectionErrors();
+        render();
+      })
+      .catch(() => {
+        if (retryCount < 2) {
+          setTimeout(() => fetchWorkflows(retryCount + 1), 1500);
+        } else {
+          serverError = `Can't reach the Tookie server at ${BASE}. Ensure 'node steer/server.js' is running.`;
+          render();
+        }
+      });
+  }
+
+  $('refreshBtn').addEventListener('click', () => {
+    cleanConnectionErrors();
     serverError = '';
-    const cleaned = chat().filter((m) => !(m.role === 'note' && /^Can't reach the (?:Steer|Tookie) server at /.test(m.text || '')));
-    if (cleaned.length !== chat().length) save(KEY.chat, cleaned);
-    render();
-  }).catch(() => {
-    serverError = `Can't reach the Tookie server at ${BASE}.`;
-    render();
+    fetchWorkflows(0);
   });
+  $('refreshBtn').addEventListener('dblclick', () => {
+    save(KEY.chat, []);
+    serverError = '';
+    fetchWorkflows(0);
+  });
+
+  // ---------- start ----------
+  cleanConnectionErrors();
+  fetchWorkflows();
   const resume = () => setTimeout(() => {
     const run = load(KEY.run);
     if (run && run.status === 'running') { panel.hidden = false; render(); runLoop(); }

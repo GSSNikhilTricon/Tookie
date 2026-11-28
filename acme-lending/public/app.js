@@ -65,6 +65,31 @@ async function api(method, url, body) {
   return data;
 }
 
+// ---------- theme ----------
+
+function setTheme(theme) {
+  if (theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.classList.remove('dark');
+  }
+  try { localStorage.setItem('acme.theme', theme); } catch {}
+  window.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }));
+}
+
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem('acme.theme'); } catch {}
+  if (saved === 'dark') {
+    setTheme('dark');
+  } else {
+    setTheme('light');
+  }
+}
+initTheme();
+
 // ---------- layout ----------
 
 function renderHeader(active) {
@@ -72,13 +97,28 @@ function renderHeader(active) {
   if (!el) return;
   const link = (href, key, text) =>
     `<a href="${href}" data-testid="nav-${key}"${active === key ? ' aria-current="page"' : ''}>${text}</a>`;
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   el.innerHTML = `
     <a class="brand" href="/loans" data-testid="brand"><span class="logo">A</span>Acme Lending</a>
     <nav class="app-nav" aria-label="Main">
       ${link('/loans', 'loans', 'Loans')}
       ${link('/loans/new/program', 'new', 'New loan')}
       ${link('/settings', 'settings', 'Settings')}
+      <button class="theme-toggle" id="theme-toggle" type="button" title="Switch between dark and light mode" aria-label="Switch between dark and light mode">
+        <span class="theme-icon">${isDark ? '☀️' : '🌙'}</span>
+        <span class="theme-label">${isDark ? 'Light mode' : 'Dark mode'}</span>
+      </button>
     </nav>`;
+
+  const btn = document.getElementById('theme-toggle');
+  if (btn) {
+    btn.onclick = () => {
+      const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      const next = current === 'dark' ? 'light' : 'dark';
+      setTheme(next);
+      renderHeader(active);
+    };
+  }
 }
 
 function renderStepper(steps, currentKey, elId = 'stepper') {
