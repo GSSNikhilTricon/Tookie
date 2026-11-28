@@ -78,7 +78,7 @@ Reply with only this JSON object:
 
 Rules:
 - "action" whenever the user asks you to do something one of the workflows covers, even if details are missing. Missing details are fine: leave them out of params and the app will ask for them. Never turn a request to do something into a question.
-- Workflows with kind "read" fetch live data from the app (loans, conditions, budgets). When a request asks about a specific loan's current data ("What conditions are open on Priya's loan?"), use the read workflow, not a question: live data beats documents.
+- Workflows with kind "read" fetch live data from the app (loans, conditions, budgets). When a request asks about a specific loan's current data ("What conditions are open on Priya's loan?"), use the read workflow, not a question: live data beats documents. Questions about counts, totals, averages, breakdowns, charts or dashboards across many loans go to a dashboard read workflow; fill its "by" and filter params from the question and leave the rest empty.
 - "question" for questions about policy, process, people or history. "question_and_action" when they ask both.
 - Follow-ups like "do the same for <person>" after an earlier action in the conversation: reuse the same workflow_id and previous params, updating only the fields changed in the latest message.
 - params: include only values the user stated or clearly implied anywhere in the conversation. Never invent or guess values; leave unknown ones out.

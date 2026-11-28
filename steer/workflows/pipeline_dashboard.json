@@ -2,26 +2,29 @@
   "id": "pipeline_dashboard",
   "kind": "read",
   "name": "Pipeline dashboard",
-  "description": "Summarizes the whole loan pipeline: number of loans and total and average loan amount, broken down by status, program, state or purpose. Optional filter by program or status. Use for portfolio, pipeline, volume or 'how many loans' questions.",
+  "description": "Live chart of the loan pipeline: number of loans, total, average and largest loan amount, broken down by status, program, state, purpose, property type, entity type or rate type, with optional filters. Use for any count, total, average, volume, breakdown, chart or dashboard question about loans.",
   "params": [
-    { "name": "by", "type": "choice", "required": false, "options": ["Status", "Program", "State", "Purpose"], "description": "How to break down the pipeline; default Status" },
+    { "name": "by", "type": "choice", "required": false, "options": ["Status", "Program", "State", "Purpose", "Property type", "Entity type", "Rate type"], "description": "How to break down the pipeline; default Status" },
+    { "name": "sortBy", "type": "choice", "required": false, "options": ["Amount", "Loans"], "description": "Rank groups by total amount or by number of loans; default Amount" },
     { "name": "program", "type": "choice", "required": false, "options": ["All", "Fix and flip", "Bridge", "Rental (DSCR)", "Ground-up construction"], "description": "Only loans in this program; default All" },
-    { "name": "status", "type": "choice", "required": false, "options": ["All", "Submitted", "Under review", "Approved", "Clear to close", "Funded"], "description": "Only loans in this status; default All" }
+    { "name": "status", "type": "choice", "required": false, "options": ["All", "Submitted", "Under review", "Approved", "Clear to close", "Funded"], "description": "Only loans in this status; default All" },
+    { "name": "state", "type": "text", "required": false, "description": "Only loans on properties in this US state, two-letter code (e.g. TX); blank for all" },
+    { "name": "purpose", "type": "choice", "required": false, "options": ["All", "Purchase", "Refinance"], "description": "Only purchase or refinance loans; default All" }
   ],
-  "example": { "by": "Program", "program": "All", "status": "All" },
+  "example": { "by": "Program", "status": "All" },
   "calls": [
     { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
     { "aggregate": {
         "from": "loans",
-        "where": { "program.loanProgram": "{{program}}", "status": "{{status}}" },
-        "groupBy": { "on": "{{by}}", "paths": { "Status": "status", "Program": "program.loanProgram", "State": "property.state", "Purpose": "program.purpose" } },
-        "metrics": { "loans": { "op": "count" }, "amount": { "op": "sum", "path": "terms.loanAmount" }, "avg": { "op": "avg", "path": "terms.loanAmount" }, "funded": { "op": "count", "where": { "status": "Funded" } } },
-        "sort": "amount",
+        "where": { "program.loanProgram": "{{program}}", "status": "{{status}}", "property.state": "{{state}}", "program.purpose": "{{purpose}}" },
+        "groupBy": { "on": "{{by}}", "paths": { "Status": "status", "Program": "program.loanProgram", "State": "property.state", "Purpose": "program.purpose", "Property type": "property.propertyType", "Entity type": "borrower.entityType", "Rate type": "terms.rateType" } },
+        "metrics": { "loans": { "op": "count" }, "amount": { "op": "sum", "path": "terms.loanAmount" }, "avg": { "op": "avg", "path": "terms.loanAmount" }, "max": { "op": "max", "path": "terms.loanAmount" }, "funded": { "op": "count", "where": { "status": "Funded" } } },
+        "sort": { "on": "{{sortBy}}", "paths": { "Amount": "amount", "Loans": "loans" } },
         "as": "groups"
       }, "label": "Group loans" }
   ],
   "show": {
-    "title": "Pipeline by {{groupsBy}}",
+    "title": "Pipeline by {{groupsBy}}{{groupsFilters}}",
     "tiles": [
       { "label": "Loans", "path": "groupsTotal.loans" },
       { "label": "Total amount", "path": "groupsTotal.amount", "format": "money" },
@@ -33,7 +36,8 @@
       { "label": "{{groupsBy}}", "path": "group" },
       { "label": "Loans", "path": "loans", "bar": true },
       { "label": "Amount", "path": "amount", "format": "money", "bar": true },
-      { "label": "Average", "path": "avg", "format": "money" }
+      { "label": "Average", "path": "avg", "format": "money" },
+      { "label": "Largest", "path": "max", "format": "money" }
     ],
     "empty": "No loans match those filters.",
     "link": "/loans"

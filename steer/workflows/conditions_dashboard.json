@@ -2,26 +2,28 @@
   "id": "conditions_dashboard",
   "kind": "read",
   "name": "Conditions workload dashboard",
-  "description": "Summarizes underwriting conditions across all loans: how many are open or satisfied, broken down by assignee, condition type or loan. Use for workload, 'who has the most open conditions', or bottleneck questions.",
+  "description": "Live chart of underwriting conditions across all loans: open and satisfied counts broken down by assignee, condition type, loan, loan program or loan status, with optional filters. Use for workload, bottleneck, 'who has the most open conditions' or any count/chart question about conditions.",
   "params": [
-    { "name": "by", "type": "choice", "required": false, "options": ["Assignee", "Type", "Loan"], "description": "How to break down conditions; default Assignee" },
-    { "name": "assignedTo", "type": "choice", "required": false, "options": ["All", "Raj Patel", "Emily Chen", "Marcus Reed"], "description": "Only this person's conditions; default All" }
+    { "name": "by", "type": "choice", "required": false, "options": ["Assignee", "Type", "Loan", "Program", "Loan status"], "description": "How to break down conditions; default Assignee" },
+    { "name": "assignedTo", "type": "choice", "required": false, "options": ["All", "Raj Patel", "Emily Chen", "Marcus Reed"], "description": "Only this person's conditions; default All" },
+    { "name": "type", "type": "choice", "required": false, "options": ["All", "Appraisal", "Title", "Insurance", "Entity documents", "Bank statements", "Other"], "description": "Only this condition type; default All" },
+    { "name": "program", "type": "choice", "required": false, "options": ["All", "Fix and flip", "Bridge", "Rental (DSCR)", "Ground-up construction"], "description": "Only conditions on loans in this program; default All" }
   ],
-  "example": { "by": "Assignee", "assignedTo": "All" },
+  "example": { "by": "Assignee" },
   "calls": [
     { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
     { "aggregate": {
         "from": "loans",
         "unwind": "conditions",
-        "where": { "assignedTo": "{{assignedTo}}" },
-        "groupBy": { "on": "{{by}}", "paths": { "Assignee": "assignedTo", "Type": "type", "Loan": "parent.id" } },
+        "where": { "assignedTo": "{{assignedTo}}", "type": "{{type}}", "parent.program.loanProgram": "{{program}}" },
+        "groupBy": { "on": "{{by}}", "paths": { "Assignee": "assignedTo", "Type": "type", "Loan": "parent.id", "Program": "parent.program.loanProgram", "Loan status": "parent.status" } },
         "metrics": { "open": { "op": "count", "where": { "status": "Open" } }, "satisfied": { "op": "count", "where": { "status": "Satisfied" } }, "total": { "op": "count" } },
         "sort": "open",
         "as": "groups"
       }, "label": "Group conditions" }
   ],
   "show": {
-    "title": "Conditions by {{groupsBy}}",
+    "title": "Conditions by {{groupsBy}}{{groupsFilters}}",
     "tiles": [
       { "label": "Open", "path": "groupsTotal.open" },
       { "label": "Satisfied", "path": "groupsTotal.satisfied" },
@@ -31,7 +33,7 @@
     "columns": [
       { "label": "{{groupsBy}}", "path": "group" },
       { "label": "Open", "path": "open", "bar": true },
-      { "label": "Satisfied", "path": "satisfied" },
+      { "label": "Satisfied", "path": "satisfied", "bar": true },
       { "label": "Total", "path": "total" }
     ],
     "empty": "No conditions match.",
