@@ -755,18 +755,20 @@
       .fab-badge[hidden] { display: none; }
       .panel { position: fixed; right: 20px; bottom: 76px; z-index: 2147483000; width: 400px; max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px)); background: #fff; color: #1c2430; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; border: 1px solid #dde1e7; }
       .panel[hidden] { display: none; }
-      header { background: #111827; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: grab; user-select: none; touch-action: none; }
+      header { background: #ffffff; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: grab; user-select: none; touch-action: none; }
       header.dragging { cursor: grabbing; }
       .hdr-left { display: flex; align-items: center; gap: 10px; }
-      .hdr-avatar { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #fff; border: 1.5px solid #374151; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .hdr-avatar { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #fff; border: 1.5px solid #e2e8f0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
       .hdr-avatar img { width: 100%; height: 100%; object-fit: cover; }
-      .hdr-info b { font-size: 15px; font-weight: 600; color: #fff; display: block; line-height: 1.2; }
-      .hdr-info small { font-size: 11px; opacity: .75; color: #e5e7eb; display: block; }
+      .hdr-info b { font-size: 15px; font-weight: 600; color: #0f172a; display: block; line-height: 1.2; }
       header .hbtns { display: flex; gap: 6px; align-items: center; }
-      header .b { background: transparent; color: #fff; border: 1px solid #374151; border-radius: 6px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
-      header .b:hover { background: #1f2937; }
-      header .b.active { background: #1f5eff; border-color: #1f5eff; }
-      header .b.icon-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 13px; }
+      header select#who { background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 6px; font-size: 12px; max-width: 120px; outline: none; }
+      header .b { background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 9px; font-size: 12px; cursor: pointer; transition: all .15s; }
+      header .b:hover { background: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
+      header .b.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+      header .b.icon-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 13px; color: #64748b; }
+      header .b.icon-btn:hover { background: #f1f5f9; color: #0f172a; }
+      header .b.icon-btn#close:hover { background: #fee2e2; color: #ef4444; border-color: #fca5a5; }
       .body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; }
       
       .msg-bot-row { display: flex; align-items: flex-start; gap: 8px; max-width: 95%; align-self: flex-start; }
@@ -891,9 +893,16 @@
 
       /* ---------- Dark mode overrides (active when toggled from navbar) ---------- */
       .panel.dark { background: #0f1115; color: #e5e7eb; border-color: rgba(255,255,255,0.08); box-shadow: 0 24px 64px rgba(0,0,0,.65); }
-      .panel.dark header { background: #14171e; border-bottom: 1px solid rgba(255,255,255,0.06); }
-      .panel.dark header .b { border-color: rgba(255,255,255,0.12); color: #c0c6d2; }
-      .panel.dark header .b:hover { background: #282e3c; color: #fff; }
+      .panel.dark header { background: #14171e; border-bottom: 1px solid rgba(255,255,255,0.08); color: #f1f5f9; }
+      .panel.dark .hdr-avatar { background: #1c202a; border-color: rgba(255,255,255,0.15); }
+      .panel.dark .hdr-info b { color: #f1f5f9; }
+      .panel.dark header select#who { background: #1c202a; color: #e2e6ee; border-color: rgba(255,255,255,0.15); }
+      .panel.dark header .b { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.12); color: #c0c6d2; }
+      .panel.dark header .b:hover { background: #282e3c; color: #fff; border-color: rgba(255,255,255,0.25); }
+      .panel.dark header .b.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+      .panel.dark header .b.icon-btn { color: #94a3b8; }
+      .panel.dark header .b.icon-btn:hover { color: #fff; }
+      .panel.dark header .b.icon-btn#close:hover { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
       .panel.dark .body { background: #0f1115; }
       .panel.dark .penguin-avatar { background: #1c202a; border-color: rgba(255,255,255,0.15); }
       .panel.dark .msg.bot { color: #e2e6ee; }
@@ -948,7 +957,7 @@
           <div class="hdr-info"><b>Tookie</b></div>
         </div>
         <div class="hbtns">
-          <select id="who" title="Sign in as (demo)" style="font-size:12px;border-radius:6px;padding:3px;max-width:120px"></select>
+          <select id="who" title="Sign in as (demo)"></select>
           <button class="b icon-btn" id="refreshBtn" title="Reset chat / reconnect">↻</button>
           <button class="b" id="wfBtn" title="Test workflows">Workflows</button>
           <button class="b icon-btn" id="wide" title="Maximize">⤢</button>
