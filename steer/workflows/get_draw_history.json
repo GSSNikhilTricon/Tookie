@@ -1,0 +1,29 @@
+{
+  "id": "get_draw_history",
+  "name": "Get draw history",
+  "description": "Lists all rehab draw requests and their current statuses for a fix-and-flip loan.",
+  "kind": "read",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name (e.g. Maria Lopez)" }
+  ],
+  "example": {
+    "borrower": "Maria Lopez"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" }
+  ],
+  "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" },
+  "show": {
+    "title": "Draw History for {{loan.borrower.borrowerName}} ({{loan.id}})",
+    "table": "loan.draws",
+    "emptyMessage": "No draws requested yet on this loan.",
+    "columns": [
+      { "key": "id", "label": "Draw ID" },
+      { "key": "status", "label": "Status", "pill": true },
+      { "key": "total", "label": "Total Amount", "money": true },
+      { "key": "submittedAt", "label": "Submitted Date" },
+      { "key": "inspection.date", "label": "Inspection Date" },
+      { "key": "inspection.slot", "label": "Time Slot" }
+    ]
+  }
+}

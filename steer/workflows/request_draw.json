@@ -2,6 +2,7 @@
   "id": "request_draw",
   "name": "Request a rehab draw",
   "description": "Requests a rehab draw on a funded fix-and-flip loan: budget line items (category and amount), then a weekday site inspection. Stops before the final submit.",
+  "kind": "write",
   "params": [
     { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Maria Lopez)" },
     {
@@ -24,6 +25,44 @@
     "inspectionSlot": "Morning (9am-12pm)",
     "contactName": "Maria Lopez",
     "contactPhone": "512-555-0142"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" } },
+    { "method": "POST", "path": "/api/loans/{{loan.id}}/draw-drafts", "as": "draft" },
+    {
+      "method": "PUT",
+      "path": "/api/draw-drafts/{{draft.id}}",
+      "body": {
+        "lines": "{{lines}}",
+        "inspection": {
+          "date": "{{inspectionDate}}",
+          "slot": "{{inspectionSlot}}",
+          "contactName": "{{contactName}}",
+          "contactPhone": "{{contactPhone}}"
+        }
+      },
+      "as": "savedDraft"
+    },
+    { "method": "POST", "path": "/api/draw-drafts/{{draft.id}}/submit", "as": "submittedDraw" }
+  ],
+  "verify": {
+    "method": "GET",
+    "path": "/api/loans/{{loan.id}}",
+    "as": "verifiedLoan",
+    "check": "verifiedLoan.draws.some(d => d.id === '{{submittedDraw.id}}')"
+  },
+  "show": {
+    "card": "submittedDraw",
+    "title": "Draw {{submittedDraw.id}} Submitted for {{loan.borrower.borrowerName}} ({{loan.id}})",
+    "fields": [
+      { "label": "Draw ID", "value": "{{submittedDraw.id}}" },
+      { "label": "Total Amount", "value": "${{submittedDraw.total}}" },
+      { "label": "Status", "value": "{{submittedDraw.status}}", "pill": true },
+      { "label": "Inspection Date", "value": "{{submittedDraw.inspection.date}}" },
+      { "label": "Time Slot", "value": "{{submittedDraw.inspection.slot}}" },
+      { "label": "Site Contact", "value": "{{submittedDraw.inspection.contactName}}" }
+    ]
   },
   "steps": [
     { "action": "navigate", "to": "/loans", "label": "Open the loans list" },

@@ -280,7 +280,7 @@ export async function chatTurn(history, { role, docs: customDocs, workflows: cus
         missing: missing.map((p) => p.name),
         problems,
         question: missing.length || problems.length ? missingQuestion(wf, missing, problems) : '',
-        summary: wf.kind === 'read' ? '' : `Here's what I'll do. Check the details, then run it.`,
+        summary: wf.kind === 'read' ? `Fetching ${wf.name.toLowerCase()}...` : `Here's what I'll do. Check the details, then run it.`,
       };
       if (!missing.length && problems.length) out.action.missing = ['(fix values)'];
     }

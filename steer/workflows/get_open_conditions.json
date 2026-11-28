@@ -1,0 +1,30 @@
+{
+  "id": "get_open_conditions",
+  "name": "Get open conditions on a loan",
+  "description": "Retrieves open underwriting conditions for a loan directly from the API and displays them as a table.",
+  "kind": "read",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name (e.g. Priya Shah, James Carter)" }
+  ],
+  "example": {
+    "borrower": "Priya Shah"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" }
+  ],
+  "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" },
+  "show": {
+    "title": "Open Conditions for {{loan.borrower.borrowerName}} ({{loan.id}})",
+    "table": "loan.conditions",
+    "filter": { "status": "Open" },
+    "emptyMessage": "No open conditions on this loan.",
+    "columns": [
+      { "key": "id", "label": "ID" },
+      { "key": "type", "label": "Type" },
+      { "key": "description", "label": "Description" },
+      { "key": "assignedTo", "label": "Assigned to" },
+      { "key": "dueDate", "label": "Due date" },
+      { "key": "status", "label": "Status", "pill": true }
+    ]
+  }
+}

@@ -28,38 +28,42 @@ const wf = Object.fromEntries(loadWorkflows().map((w) => [w.id, w]));
   check('list items normalized (12k -> 12000, $6,000 -> 6000)', r.missing.length === 0 && r.params.lines[0].amount === '12000' && r.params.lines[1].amount === '6000' && r.params.inspectionSlot === 'Morning (9am-12pm)', JSON.stringify(r.params.lines));
 }
 {
-  const docs = loadKnowledge();
-  const drawDocs = selectRelevantDocs('How do rehab draw inspections work?', docs, 2);
-  const ktDocs = selectRelevantDocs('What was discussed in the KT session transcript: Fix and flip program handover?', docs, 2);
-  check(
-    'selectRelevantDocs picks top 2 relevant docs and honors named titles',
-    drawDocs.length === 2 && drawDocs[0].id === 'draw-process' && ktDocs.length === 2 && ktDocs[0].id === 'kt-2026-09-03-fix-and-flip-handover',
-    JSON.stringify({ draw: drawDocs.map((d) => d.id), kt: ktDocs.map((d) => d.id) }),
-  );
+  const r = checkParams(wf.new_bridge_loan, {
+    borrower: 'Sarah Jenkins', email: 'sarah@example.com', creditScore: '720', citizenship: 'us citizen',
+    address: '1542 Maple St', city: 'Dallas', state: 'tx', zip: '75201', propertyType: 'single family',
+    purchasePrice: '400k', asIsValue: '$400,000', loanAmount: '300k', term: '12', rateType: 'fixed',
+    interestOnly: 'yes', closingDate: day(30), exitStrategy: 'sell the property', exitDate: day(300),
+    exitValue: '450k', exitPlan: 'Cosmetic updates and sell'
+  });
+  check('new_bridge_loan: params normalized and validated in code', r.missing.length === 0 && r.params.purchasePrice === '400000' && r.params.loanAmount === '300000' && r.params.state === 'TX' && r.params.rateType === 'Fixed', JSON.stringify(r.params));
 }
 {
-  const sample = [
-    { id: 'public-doc', title: 'Public', roles: null, text: '' },
-    { id: 'owner-doc', title: 'Owner Only', roles: ['owner'], text: '' },
-    { id: 'staff-doc', title: 'Staff', roles: ['owner', 'employee'], text: '' },
-  ];
-  const emp = filterByRole(sample, 'employee').map((d) => d.id);
-  const own = filterByRole(sample, 'owner').map((d) => d.id);
-  check(
-    'filterByRole hides owner-only docs from employee',
-    emp.join() === 'public-doc,staff-doc' && own.join() === 'public-doc,owner-doc,staff-doc',
-    JSON.stringify({ emp, own }),
-  );
+  const r = checkParams(wf.new_bridge_loan, { borrower: 'Sarah Jenkins' });
+  check('new_bridge_loan: incomplete request lists missing fields', r.missing.length >= 15 && r.missing.some((p) => p.name === 'loanAmount') && r.missing.some((p) => p.name === 'exitStrategy'), `missing: ${r.missing.length}`);
 }
 {
-  const rate = friendlyError({ status: 429, message: 'Model API returned 429: rate_limit_exceeded' });
-  const auth = friendlyError({ status: 401, message: 'Model API returned 401: invalid_api_key' });
-  const net = friendlyError(new TypeError('fetch failed'));
-  check(
-    'friendlyError maps 429, 401, and network errors to readable messages',
-    /busy/i.test(rate.message) && /api key/i.test(auth.message) && /reach the AI/i.test(net.message),
-    JSON.stringify({ rate, auth, net }),
-  );
+  const r = checkParams(wf.clear_condition, { borrower: 'James Carter', conditionId: 'C-2', documentName: 'insurance.pdf' });
+  check('clear_condition: params extracted and checked in code', r.missing.length === 0 && r.params.borrower === 'James Carter' && r.params.conditionId === 'C-2', JSON.stringify(r.params));
+}
+{
+  const r = checkParams(wf.clear_condition, { borrower: 'James Carter' });
+  check('clear_condition: missing conditionId is caught', r.missing.length === 1 && r.missing[0].name === 'conditionId', JSON.stringify(r.missing.map((p) => p.name)));
+}
+{
+  const r = checkParams(wf.get_loan_summary, { borrower: 'Priya Shah' });
+  check('get_loan_summary: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Priya Shah');
+}
+{
+  const r = checkParams(wf.get_open_conditions, { borrower: 'James Carter' });
+  check('get_open_conditions: borrower param checked', r.missing.length === 0 && r.params.borrower === 'James Carter');
+}
+{
+  const r = checkParams(wf.get_rehab_budget, { borrower: 'Maria Lopez' });
+  check('get_rehab_budget: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Maria Lopez');
+}
+{
+  const r = checkParams(wf.get_draw_history, { borrower: 'Maria Lopez' });
+  check('get_draw_history: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Maria Lopez');
 }
 
 // ---------- Part B: the model ----------

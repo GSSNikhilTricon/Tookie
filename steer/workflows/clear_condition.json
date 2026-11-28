@@ -1,0 +1,59 @@
+{
+  "id": "clear_condition",
+  "name": "Clear a condition on a loan",
+  "description": "Finds an existing loan by borrower name, navigates to the Conditions tab, uploads a document if needed, and marks the underwriting condition satisfied.",
+  "kind": "write",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. James Carter)" },
+    { "name": "conditionId", "type": "text", "required": true, "description": "Condition ID to satisfy (e.g. C-2)" },
+    { "name": "documentName", "type": "text", "required": false, "description": "Document file name to upload if not already attached (e.g. landlord-insurance-policy.pdf)" }
+  ],
+  "example": {
+    "borrower": "James Carter",
+    "conditionId": "C-2",
+    "documentName": "landlord-insurance-policy.pdf"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" } },
+    {
+      "method": "POST",
+      "path": "/api/loans/{{loan.id}}/conditions/{{conditionId}}/document",
+      "body": { "fileName": "{{documentName}}" },
+      "onlyIf": "{{documentName}}",
+      "as": "uploadRes"
+    },
+    {
+      "method": "POST",
+      "path": "/api/loans/{{loan.id}}/conditions/{{conditionId}}/satisfy",
+      "body": {},
+      "as": "satisfyRes"
+    }
+  ],
+  "verify": {
+    "method": "GET",
+    "path": "/api/loans/{{loan.id}}",
+    "as": "verifiedLoan",
+    "check": "verifiedLoan.conditions.find(c => c.id === '{{conditionId}}')?.status === 'Satisfied'"
+  },
+  "show": {
+    "card": "verifiedLoan",
+    "title": "Condition {{conditionId}} Satisfied on {{loan.borrower.borrowerName}} ({{loan.id}})",
+    "fields": [
+      { "label": "Loan ID", "value": "{{verifiedLoan.id}}" },
+      { "label": "Borrower", "value": "{{verifiedLoan.borrower.borrowerName}}" },
+      { "label": "Condition", "value": "{{conditionId}} marked Satisfied" },
+      { "label": "Loan Status", "value": "{{verifiedLoan.status}}", "pill": true }
+    ]
+  },
+  "steps": [
+    { "action": "navigate", "to": "/loans", "label": "Open the loans list" },
+    { "action": "fill", "target": "#search", "value": "{{borrower}}", "label": "Search for {{borrower}}" },
+    { "action": "waitFor", "target": "tbody tr[data-testid^='loan-row-']", "label": "Find {{borrower}}'s loan", "failMessage": "No loan found for {{borrower}}." },
+    { "action": "clickFirst", "target": "tbody tr[data-testid^='loan-row-'] a", "label": "Open the loan", "expect": { "urlMatches": "^/loans/AL-\\d+$" } },
+    { "action": "click", "target": "[data-testid='tab-conditions']", "label": "Go to the Conditions tab", "expect": { "urlMatches": "/conditions$" } },
+    { "action": "waitFor", "target": "[data-testid='condition-{{conditionId}}']", "label": "Find condition {{conditionId}}", "failMessage": "Condition {{conditionId}} not found on this loan." },
+    { "action": "upload", "target": "input[data-upload='{{conditionId}}']", "value": "{{documentName}}", "label": "Upload document for condition {{conditionId}}", "optional": true },
+    { "action": "click", "target": "[data-testid='satisfy-{{conditionId}}']", "label": "Mark condition {{conditionId}} satisfied", "irreversible": true }
+  ]
+}
