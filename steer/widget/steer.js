@@ -16,7 +16,8 @@
   const BASE = new URL(document.currentScript.src).origin;
   const STEP_DELAY = 450;          // pause between steps so people can follow along
   const FIND_TIMEOUT = 8000;       // how long to wait for an element or URL
-  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide', pos: 'steer.pos', size: 'steer.size' };
+  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide', pos: 'steer.pos', size: 'steer.size', user: 'steer.user', program: 'steer.program' };
+  const USERS = [{ name: 'Emily Chen', role: 'employee' }, { name: 'Raj Patel', role: 'employee' }, { name: 'Marcus Reed', role: 'employee' }, { name: 'Laura Brennan', role: 'owner' }];
 
   // ---------- storage ----------
   const load = (k, fallback = null) => {
@@ -646,6 +647,36 @@
     return data;
   }
   let workflows = [];
+  let intakeBusy = false;
+  let programs = [];
+  let apps = [];
+  let tray = [];            // files waiting to be read (in memory only)
+  let trayOpen = false;
+  const curUser = () => load(KEY.user) || USERS[0];
+  const refreshApps = () => api('/api/intakes').then((l) => { apps = l; render(); }).catch(() => {});
+  const ago = (t) => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+
+  function trayCard() {
+    const sel = load(KEY.program) || 'bridge';
+    const prog = programs.find((p) => p.id === sel) || programs[0];
+    const choices = programs.map((p) => `<label class="mini" style="display:flex;gap:6px;align-items:flex-start;margin:4px 0;${p.available ? '' : 'opacity:.5'}"><input type="radio" name="prog" data-prog="${esc(p.id)}" ${p.id === sel ? 'checked' : ''} ${p.available ? '' : 'disabled'}><span><b>${esc(p.name)}</b>${p.available ? '' : ' (coming soon)'}<br><span style="color:#5d6878">${esc(p.blurb || '')}</span></span></label>`).join('');
+    const hint = prog && prog.documents && prog.documents.length ? `<div style="font-size:12px;color:#5d6878;margin:6px 0">Documents I look for: ${prog.documents.map(esc).join(', ')}.</div>` : '';
+    const list = tray.map((f, i) => `<div class="wf"><span>${esc(f.name)}</span><button class="b" data-tray-rm="${i}">Remove</button></div>`).join('') || '<div style="font-size:12px;color:#5d6878">No files yet.</div>';
+    return `<div class="card"><h4>New loan from documents</h4><div style="font-size:12px;color:#5d6878;margin-bottom:4px">1. Which loan program?</div>${choices || 'Loading programs…'}${hint}
+      <div style="font-size:12px;color:#5d6878;margin:8px 0 4px">2. Add documents (one at a time or several together)</div>${list}
+      <div class="row" style="margin-top:8px"><button class="b" data-tray-add="1">Add files</button><button class="b p" data-tray-go="1" ${tray.length && !intakeBusy ? '' : 'disabled'}>Read ${tray.length || ''} document${tray.length === 1 ? '' : 's'}</button><button class="b" data-tray-close="1">Close</button></div></div>`;
+  }
+  function appsSection() {
+    const rows = apps.slice(0, 8).map((a) => `<div class="wf"><span><b>${esc(a.id)}</b> ${esc(a.borrower || 'Unknown')} · ${esc(a.programName || '')}<br><span style="font-size:11px;color:#5d6878">${esc(a.status)}${a.flags ? ` · ${a.flags} flag${a.flags === 1 ? '' : 's'}` : ''} · ${esc((a.createdBy || {}).name || '')} · ${ago(a.createdAt)}</span></span>${a.status === 'review' ? `<button class="b" data-app-open="${esc(a.id)}">Open</button>` : ''}</div>`).join('');
+    return `<details><summary>Saved applications (${apps.length})</summary>${rows || '<div style="font-size:12px;color:#5d6878">None yet.</div>'}</details>`;
+  }
+  function addToTray(list) {
+    const files = [...list];
+    const bad = files.filter((f) => !/\.(pdf|txt|md)$/i.test(f.name));
+    if (bad.length) pushChat({ role: 'note', text: `I can read .pdf, .txt and .md documents (not ${bad.map((f) => f.name).join(', ')}). Scans and photos need OCR, which isn't set up yet.` });
+    for (const f of files) if (!bad.includes(f) && !tray.some((t) => t.name === f.name)) tray.push(f);
+    trayOpen = true; render();
+  }
 
   // ---------- UI (shadow DOM keeps our styles away from the host page) ----------
   const host = document.createElement('div');
@@ -749,6 +780,21 @@
       a.lnk { font-size: 12.5px; color: #1f5eff; font-weight: 600; text-decoration: none; white-space: nowrap; }
       .mini { font-size: 12px; color: #5d6878; }
       .mini.err { color: #c62f2f; font-size: 13px; }
+      button.b:disabled { opacity: .5; cursor: default; }
+      .field { margin-bottom: 10px; }
+      .field label { font-size: 12px; color: #5d6878; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .field input, .field select { width: 100%; margin-top: 3px; border: 1px solid #dde1e7; border-radius: 6px; padding: 6px 8px; font-size: 13px; background: #fff; }
+      .field.warn input, .field.warn select { border-color: #e0a100; background: #fffaf0; }
+      .field.miss input, .field.miss select { border-color: #c62f2f; background: #fff6f6; }
+      .quote { font-size: 11px; color: #5d6878; font-style: italic; margin-top: 3px; }
+      .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #eef1f5; color: #5d6878; white-space: nowrap; }
+      .tag.ok { background: #e7f6ed; color: #1f8a4c; } .tag.warn { background: #fff6e0; color: #8a5a00; } .tag.miss { background: #fdecec; color: #c62f2f; }
+      .panel.drop { outline: 3px dashed #1f5eff; outline-offset: -6px; }
+      .chk { border: 1px solid #e3e6eb; border-left-width: 4px; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
+      .chk.fail { border-left-color: #c62f2f; background: #fff8f8; } .chk.pass { border-left-color: #1f8a4c; } .chk.unknown { border-left-color: #e0a100; }
+      .gl { font-size: 12px; background: #f7f8fa; border-radius: 6px; padding: 8px; margin-top: 4px; line-height: 1.5; }
+      .gl mark, .chk mark { background: #ffe58a; padding: 0 2px; border-radius: 2px; }
+      .chk summary { font-size: 12px; margin-top: 4px; }
     </style>
     <button class="fab" id="fab" title="Open Tookie" aria-label="Open Tookie"><img src="${BASE}/tookie-icon.png" alt="Tookie"><span class="fab-badge" id="fabBadge" hidden></span></button>
     <section class="panel" id="panel" hidden>
@@ -756,9 +802,9 @@
       <div class="resizer e" data-dir="e"></div><div class="resizer w" data-dir="w"></div>
       <div class="resizer nw" data-dir="nw"></div><div class="resizer ne" data-dir="ne"></div>
       <div class="resizer sw" data-dir="sw"></div><div class="resizer se" data-dir="se"></div>
-      <header><div><b>Tookie</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><button class="b" id="wfBtn" title="Test workflows">Workflows</button><button class="b" id="wide" title="Maximize">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
+      <header><div><b>Tookie</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><select id="who" title="Sign in as (demo)" style="font-size:12px;border-radius:6px;padding:3px;max-width:120px"></select><button class="b" id="wfBtn" title="Test workflows">Workflows</button><button class="b" id="wide" title="Maximize">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
       <div class="body" id="body"></div>
-      <footer><textarea id="input" rows="1" placeholder="Ask a question or request a task…"></textarea><button class="b" id="mic" title="Speak your message" aria-label="Speak your message">🎤</button><button class="b p" id="send">Send</button></footer>
+      <footer><button class="b" id="attach" title="Upload documents to start a loan">Upload</button><input type="file" id="files" accept=".pdf,.txt,.md" multiple hidden><textarea id="input" rows="1" placeholder="Ask a question or request a task…"></textarea><button class="b" id="mic" title="Speak your message" aria-label="Speak your message">🎤</button><button class="b p" id="send">Send</button></footer>
     </section>`;
 
   const $ = (id) => root.getElementById(id);
@@ -975,6 +1021,95 @@
       ${callSteps(m.log)}<div class="mini err" style="margin-top:8px">${esc(m.message)}${m.kind === 'read' ? '' : ' Nothing was reported as done.'}</div></div>`;
   }
 
+  // Review card for values read from uploaded documents. Nothing runs until the person approves.
+  function guidelineHtml(c) {
+    const g = c.guideline;
+    if (!g) return '<div class="mini">The guideline text for this check was not found in the knowledge docs (it may have been edited).</div>';
+    const i = g.context.indexOf(g.quote);
+    const text = i < 0 ? `<mark>${esc(g.context)}</mark>` : `${esc(g.context.slice(0, i))}<mark>${esc(g.quote)}</mark>${esc(g.context.slice(i + g.quote.length))}`;
+    return `<details><summary>Guideline: ${esc(g.title)}${g.section ? ` › ${esc(g.section)}` : ''}</summary><div class="gl">${text}</div></details>`;
+  }
+
+  function checksSection(intake) {
+    const checks = intake.checks || [];
+    if (!checks.length) return '';
+    const order = { fail: 0, unknown: 1, pass: 2 };
+    const label = { fail: 'Flag', unknown: "Can't check", pass: 'OK' };
+    const cls = { fail: 'miss', unknown: 'warn', pass: 'ok' };
+    const rows = [...checks].sort((x, y) => order[x.status] - order[y.status]).map((c) => {
+      const calc = c.inputs.length ? `${c.inputs.map((i) => `${esc(i.label)} ${esc(i.value)}`).join(' · ')} → <b>${esc(c.result)}</b> (needs ${esc(c.requirement)})` : '';
+      return `<div class="chk ${c.status}"><div class="row" style="align-items:center;gap:6px"><span class="tag ${cls[c.status]}">${label[c.status]}</span><b>${esc(c.label)}</b></div>
+        <div class="mini">Formula: ${esc(c.formula)}</div>${calc ? `<div class="mini">${calc}</div>` : ''}${c.message ? `<div class="mini ${c.status === 'fail' ? 'err' : ''}">${esc(c.message)}</div>` : ''}${guidelineHtml(c)}</div>`;
+    }).join('');
+    return `<h4 style="margin:12px 0 6px">Checked against the guidelines</h4>${rows}`;
+  }
+
+  function factsSection(intake) {
+    const facts = Object.values(intake.facts || {});
+    if (!facts.length) return '';
+    return `<details style="margin-top:10px"><summary>Also read from the documents (${facts.length})</summary>${facts.map((f) =>
+      `<div class="mini" style="margin-top:4px"><b>${esc(f.label)}:</b> ${esc(f.value)} <span class="tag ${f.status === 'verified' ? 'ok' : 'warn'}">${f.status === 'verified' ? 'Verified' : 'Check this'}</span>${f.title ? ` — ${esc(f.title)}` : ''}</div>`).join('')}</details>`;
+  }
+
+  function intakeCard(wf, intake, idx) {
+    const fields = wf.params.filter((p) => p.type !== 'list');
+    const blank = (p) => !String(intake.params[p.name] ?? '').trim();
+    const missing = fields.filter((p) => p.required && blank(p)).length;
+    const check = fields.filter((p) => !blank(p) && !(intake.edited || {})[p.name] && intake.evidence && intake.evidence[p.name] && intake.evidence[p.name].status !== 'verified').length;
+    const fails = (intake.checks || []).filter((c) => c.status === 'fail').length;
+    const needAck = fails > 0 && !intake.ack;
+    const rows = fields.map((p) => {
+      const v = intake.params[p.name] ?? '';
+      const ev = intake.evidence && intake.evidence[p.name];
+      const edited = (intake.edited || {})[p.name];
+      let state = '', tag = '';
+      if (blank(p)) { state = p.required ? 'miss' : ''; tag = p.required ? '<span class="tag miss">Missing</span>' : '<span class="tag">Optional</span>'; }
+      else if (edited) tag = '<span class="tag">Edited by you</span>';
+      else if (ev && ev.status === 'verified') tag = '<span class="tag ok">Verified</span>';
+      else { state = 'warn'; tag = '<span class="tag warn">Check this</span>'; }
+      const attrs = `data-intake="${idx}" data-name="${esc(p.name)}"`;
+      const input = p.type === 'choice'
+        ? `<select ${attrs}><option value=""></option>${p.options.map((o) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+        : `<input ${attrs} type="${p.type === 'date' ? 'date' : 'text'}" value="${esc(v)}">`;
+      const quote = !edited && ev && ev.quote ? `<div class="quote">“${esc(ev.quote)}”${ev.title ? ` — ${esc(ev.title)}` : ''}</div>` : '';
+      return `<div class="field ${state}"><label><span>${esc(p.description || p.name)}</span>${tag}</label>${input}${quote}</div>`;
+    }).join('');
+    const problems = (intake.problems || []).length ? `<div class="msg note" style="max-width:100%;margin-bottom:8px">${intake.problems.map(esc).join('. ')}</div>` : '';
+    const hint = missing ? `Fill in the ${missing} missing field${missing === 1 ? '' : 's'} to continue.`
+      : fails ? `${fails} guideline flag${fails === 1 ? '' : 's'} below. Review them before approving.`
+      : check ? `${check} field${check === 1 ? ' is' : 's are'} marked "Check this": compare with the quote.` : 'Everything was found in the documents and meets the guidelines.';
+    const ack = fails ? `<label class="mini" style="display:flex;gap:6px;align-items:flex-start;margin:8px 0"><input type="checkbox" data-ack="${idx}" ${intake.ack ? 'checked' : ''}> I've reviewed the flagged items and want to continue.</label>` : '';
+    return `<div class="card"><h4>${esc(wf.name)}: review before anything is filled</h4>${problems}${rows}${checksSection(intake)}${factsSection(intake)}
+      <div style="font-size:12px;color:#5d6878;margin:8px 0 4px">${hint}</div>${ack}
+      <div class="row"><button class="b p" data-approve="${idx}" ${missing || needAck ? 'disabled' : ''}>Approve and fill the app</button><button class="b" data-intake-cancel="${idx}">Cancel</button></div>
+      <div style="font-size:12px;color:#5d6878;margin-top:6px">Nothing is created until you approve. I'll still stop before the final Submit so you can check it.</div></div>`;
+  }
+
+  function toBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  async function uploadDocs() {
+    const files = tray.slice();
+    if (!files.length) return;
+    const programId = load(KEY.program) || 'bridge';
+    const prog = programs.find((p) => p.id === programId);
+    pushChat({ role: 'note', text: `Uploaded for ${prog ? prog.name : programId}: ${files.map((f) => f.name).join(', ')}` });
+    intakeBusy = true; render();
+    try {
+      const payload = await Promise.all(files.map(async (f) => (/\.pdf$/i.test(f.name) ? { name: f.name, base64: toBase64(await f.arrayBuffer()) } : { name: f.name, text: await f.text() })));
+      const r = await api('/api/extract', { programId, user: curUser(), files: payload });
+      tray = []; trayOpen = false;
+      pushChat({ role: 'note', text: r.summary, intake: r });
+      refreshApps();
+    } catch (err) {
+      pushChat({ role: 'note', text: err.status === 503 ? `${err.message}` : `I couldn't read those documents: ${err.message}` });
+    } finally { intakeBusy = false; render(); }
+  }
+
   function runCard(run) {
     const icon = { done: '✓', running: '⟳', failed: '✗', awaiting: '⏸' };
     const items = run.steps.map((s, i) => {
@@ -1007,6 +1142,11 @@
         if (!wf) return '';
         return (m.text ? `<div class="msg bot">${esc(m.text)}</div>` : '') + (m.proposal.used ? '' : previewCard(wf, m.proposal.params, i));
       }
+      if (m.intake) {
+        const wf = workflows.find((w) => w.id === m.intake.workflowId);
+        if (!wf) return '';
+        return (m.text ? `<div class="msg note">${esc(m.text)}</div>` : '') + (m.intake.used ? '' : intakeCard(wf, m.intake, i));
+      }
       const sources = m.sources && m.sources.length
         ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
@@ -1014,6 +1154,9 @@
     if (thinking) parts.push('<div class="msg bot typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>');
     if (apiRun) parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(apiRun.name)}</h4><span class="status running">Working</span></div>${callSteps(apiRun.log)}</div>`);
     if (run) parts.push(runCard(run));
+    if (trayOpen) parts.push(trayCard());
+    if (intakeBusy) parts.push('<div class="msg note">Reading your documents…</div>');
+    parts.push(appsSection());
     if (showWorkflows) {
       parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">Test workflows (no AI needed)</h4><button class="b" id="closeWf">Close</button></div>
         ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
@@ -1074,6 +1217,48 @@
       save(KEY.chat, c);
       render();
       return;
+    }
+    if (t.dataset.trayAdd != null) { $('files').click(); return; }
+    if (t.dataset.trayGo != null) { uploadDocs(); return; }
+    if (t.dataset.trayClose != null) { trayOpen = false; tray = []; render(); return; }
+    if (t.dataset.trayRm != null) { tray.splice(Number(t.dataset.trayRm), 1); render(); return; }
+    if (t.dataset.appOpen != null) {
+      api(`/api/intakes/${t.dataset.appOpen}`).then((rec) => {
+        const intake = { ...rec, params: rec.finalParams || rec.params, workflowId: rec.workflowId };
+        pushChat({ role: 'note', text: `Opened ${rec.id} (${rec.programName || ''}).`, intake });
+      }).catch((err) => pushChat({ role: 'note', text: `Couldn't open it: ${err.message}` }));
+      return;
+    }
+    if (t.dataset.approve != null) {
+      if (apiRun) return;
+      const c = chat();
+      const m = c[Number(t.dataset.approve)];
+      const wf = workflows.find((w) => w.id === m.intake.workflowId);
+      t.disabled = true;
+      (async () => {
+        let params = m.intake.params;
+        if (m.intake.intakeId || m.intake.id) {
+          try {
+            const r = await api(`/api/intakes/${m.intake.intakeId || m.intake.id}/approve`, { params, ack: !!m.intake.ack, user: curUser() });
+            params = r.params || params;
+          } catch (err) { t.disabled = false; return pushChat({ role: 'note', text: `Not approved: ${err.message}` }); }
+        }
+        m.intake.used = true;
+        save(KEY.chat, c);
+        refreshApps();
+        if (wf.calls && !(wf.steps && wf.steps.length)) startApiRun(wf, params);
+        else startRun(wf, params);
+      })();
+      return;
+    }
+    if (t.dataset.intakeCancel != null) {
+      const c = chat();
+      const it = c[Number(t.dataset.intakeCancel)].intake;
+      it.used = true;
+      if (it.intakeId || it.id) api(`/api/intakes/${it.intakeId || it.id}/cancel`, { user: curUser() }).then(refreshApps).catch(() => {});
+      c.push({ role: 'note', text: 'Cancelled. Nothing was created.' });
+      save(KEY.chat, c);
+      render();
     }
     if (t.id === 'stopRun') {
       const r = load(KEY.run);
@@ -1168,7 +1353,7 @@
     setThinking(true);
     const history = chat().filter((m) => m.role === 'user' || m.role === 'bot').map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '' }));
     try {
-      const r = await api('/api/chat', { messages: history, page: location.pathname });
+      const r = await api('/api/chat', { messages: history, page: location.pathname, role: curUser().role });
       if (r.answer) pushChat({ role: 'bot', text: r.answer.text, sources: r.answer.sources });
       if (r.action && r.action.missing.length) pushChat({ role: 'bot', text: r.action.question });
       else if (r.action) {
@@ -1184,6 +1369,40 @@
       setThinking(false);
     }
   }
+  // Edits in the review card are saved as you leave each field (keeps scroll position).
+  $('body').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.ack != null) {
+      const c = chat();
+      c[Number(t.dataset.ack)].intake.ack = t.checked;
+      save(KEY.chat, c);
+      const top = $('body').scrollTop;
+      render();
+      $('body').scrollTop = top;
+      return;
+    }
+    if (t.dataset.intake == null) return;
+    const c = chat();
+    const m = c[Number(t.dataset.intake)];
+    m.intake.params[t.dataset.name] = t.value.trim();
+    m.intake.edited = { ...(m.intake.edited || {}), [t.dataset.name]: true };
+    save(KEY.chat, c);
+    const top = $('body').scrollTop;
+    render();
+    $('body').scrollTop = top;
+  });
+  $('attach').addEventListener('click', () => $('files').click());
+  $('files').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; addToTray(f); });
+  $('body').addEventListener('change', (e) => { if (e.target.dataset.prog) { save(KEY.program, e.target.dataset.prog); render(); } });
+  panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('drop'); });
+  panel.addEventListener('dragleave', () => panel.classList.remove('drop'));
+  panel.addEventListener('drop', (e) => { e.preventDefault(); panel.classList.remove('drop'); addToTray(e.dataTransfer.files); });
+  const whoSel = $('who');
+  whoSel.innerHTML = USERS.map((u) => `<option value="${u.name}">${u.name} (${u.role})</option>`).join('');
+  whoSel.value = curUser().name;
+  whoSel.addEventListener('change', () => { save(KEY.user, USERS.find((u) => u.name === whoSel.value)); refreshApps(); });
+  api('/api/programs').then((l) => { programs = l; render(); }).catch(() => {});
+  refreshApps();
   $('send').addEventListener('click', send);
   $('input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {

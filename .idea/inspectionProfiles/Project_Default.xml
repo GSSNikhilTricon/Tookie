@@ -1,0 +1,39 @@
+<component name="InspectionProjectProfileManager">
+  <profile version="1.0">
+    <option name="myName" value="Project Default" />
+    <inspection_tool class="PyPackageRequirementsInspection" enabled="false" level="WARNING" enabled_by_default="false">
+      <option name="ignoredPackages">
+        <list>
+          <option value="plaster_pastedeploy" />
+          <option value="pyramid" />
+          <option value="pyramid_jinja2" />
+          <option value="pyramid_debugtoolbar" />
+          <option value="waitress" />
+          <option value="alembic" />
+          <option value="pyramid_retry" />
+          <option value="pyramid_tm" />
+          <option value="SQLAlchemy" />
+          <option value="transaction" />
+          <option value="zope.sqlalchemy" />
+          <option value="setuptools" />
+          <option value="xlrd" />
+          <option value="requests" />
+          <option value="boxsdk" />
+          <option value="python-jose" />
+          <option value="pyasn1" />
+          <option value="urllib3" />
+          <option value="PyJWT" />
+          <option value="cryptography" />
+          <option value="pyOpenSSL" />
+          <option value="psycopg2-binary" />
+          <option value="google-cloud-pubsub" />
+          <option value="google-cloud-storage" />
+          <option value="deepdiff" />
+          <option value="aiohttp" />
+          <option value="prometheus_client" />
+          <option value="httpx" />
+        </list>
+      </option>
+    </inspection_tool>
+  </profile>
+</component>

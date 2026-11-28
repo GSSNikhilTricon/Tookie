@@ -59,3 +59,20 @@ node prove-ai.mjs
 | `prove-ai.mjs` | Proof script: Part A (no model), Part B (8 model cases) |
 
 The model never runs anything. It proposes a workflow with values; the panel shows a preview; the person clicks **Run it**; the runner stops before the final irreversible click.
+
+
+## Document intake (upload documents, get a loan application)
+
+In the panel, click **Upload** (or drop files) and pick an application, a photo ID, a bank statement and a purchase contract (`.pdf`, `.txt` or `.md`). Steer reads them, fills the Bridge loan application, shows where each value came from, and checks it against the written guidelines (formulas and the highlighted guideline passage are shown for every check). Nothing is created until you approve, and the runner still stops before Submit. Dummy documents are in `samples/pooja-medegar/` (use `03-` for a flagged run, `03b-` for a clean one).
+
+PDF text is read locally by `pdftext.js` (no cloud, no dependencies). It handles text-based PDFs; scans and photos need OCR, which isn't set up yet.
+
+## Run fully local (no documents leave your machine)
+
+Install [Ollama](https://ollama.com), then `ollama pull qwen2.5:14b-instruct` (or `llama3.1:8b` on a smaller machine). Put this in `config.json`:
+
+```json
+{ "provider": "openai", "model": "qwen2.5:14b-instruct", "apiKey": "", "baseUrl": "http://localhost:11434/v1", "jsonMode": true }
+```
+
+Everything else is unchanged. Smaller models read documents less reliably, so review the "Check this" badges.

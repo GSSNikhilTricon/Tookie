@@ -7,13 +7,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, isConfigured, friendlyError } from './llm.js';
 import { chatTurn, loadWorkflows, loadKnowledge } from './brain.js';
+import { handleAdmin } from './admin/api.js';
+import { handleExtract } from './extract.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4400;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
@@ -39,6 +41,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(204, cors);
       return res.end();
     }
+    if (await handleAdmin(req, res, url, { sendJson })) return;
+    if (await handleExtract(req, res, url, { sendJson, readJson })) return;
     if (url.pathname === '/steer.js') {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', ...cors });
       return res.end(fs.readFileSync(path.join(here, 'widget', 'steer.js')));

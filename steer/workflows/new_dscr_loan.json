@@ -1,0 +1,508 @@
+{
+  "id": "new_dscr_loan",
+  "name": "Submit a new Rental (DSCR) loan application",
+  "description": "Applies for a 10-page Rental (DSCR) loan (30-year, qualified on rental income) for an individual borrower buying a single-unit rental. Fills borrower, property, loan terms, rent roll, expenses, management, document commitments and declarations before stopping at the final Submit.",
+  "params": [
+    {
+      "name": "borrower",
+      "type": "text",
+      "required": true,
+      "description": "Borrower full name (e.g. Sarah Jenkins)"
+    },
+    {
+      "name": "email",
+      "type": "text",
+      "required": true,
+      "description": "Borrower email address"
+    },
+    {
+      "name": "creditScore",
+      "type": "number",
+      "required": true,
+      "description": "Borrower credit score (minimum 660 for Rental (DSCR) loans)"
+    },
+    {
+      "name": "citizenship",
+      "type": "choice",
+      "required": true,
+      "description": "Citizenship status",
+      "options": [
+        "US citizen",
+        "Permanent resident",
+        "Foreign national"
+      ]
+    },
+    {
+      "name": "address",
+      "type": "text",
+      "required": true,
+      "description": "Property street address"
+    },
+    {
+      "name": "city",
+      "type": "text",
+      "required": true,
+      "description": "City"
+    },
+    {
+      "name": "state",
+      "type": "choice",
+      "required": true,
+      "description": "Two-letter state code",
+      "options": [
+        "AZ",
+        "CA",
+        "FL",
+        "GA",
+        "IL",
+        "NC",
+        "NJ",
+        "NY",
+        "OH",
+        "PA",
+        "TN",
+        "TX"
+      ]
+    },
+    {
+      "name": "zip",
+      "type": "text",
+      "required": true,
+      "description": "5-digit ZIP code"
+    },
+    {
+      "name": "propertyType",
+      "type": "choice",
+      "required": true,
+      "description": "Property type (single-unit rentals only)",
+      "options": [
+        "Single family",
+        "Condo",
+        "Townhome"
+      ]
+    },
+    {
+      "name": "purchasePrice",
+      "type": "number",
+      "required": true,
+      "description": "Purchase price in USD"
+    },
+    {
+      "name": "asIsValue",
+      "type": "number",
+      "required": true,
+      "description": "Current as-is property value in USD"
+    },
+    {
+      "name": "loanAmount",
+      "type": "number",
+      "required": true,
+      "description": "Requested loan amount in USD (max 80% of purchase price)"
+    },
+    {
+      "name": "rateType",
+      "type": "choice",
+      "required": true,
+      "description": "Rate type (Fixed or Floating)",
+      "options": [
+        "Fixed",
+        "Floating"
+      ]
+    },
+    {
+      "name": "interestOnly",
+      "type": "choice",
+      "required": true,
+      "description": "Interest-only payments (Yes or No)",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "name": "closingDate",
+      "type": "date",
+      "required": true,
+      "description": "Target closing date, YYYY-MM-DD, must be in the future"
+    },
+    {
+      "name": "leaseStatus",
+      "type": "choice",
+      "required": true,
+      "description": "Is the unit leased or vacant",
+      "options": [
+        "Leased",
+        "Vacant"
+      ]
+    },
+    {
+      "name": "monthlyRent",
+      "type": "number",
+      "required": true,
+      "description": "Monthly rent in USD (market rent if vacant)"
+    },
+    {
+      "name": "leaseEnd",
+      "type": "date",
+      "required": false,
+      "description": "Lease end date, YYYY-MM-DD, must be in the future (leased units only)"
+    },
+    {
+      "name": "annualTaxes",
+      "type": "number",
+      "required": true,
+      "description": "Annual property taxes in USD"
+    },
+    {
+      "name": "annualInsurance",
+      "type": "number",
+      "required": true,
+      "description": "Annual landlord insurance premium in USD"
+    },
+    {
+      "name": "monthlyHoa",
+      "type": "number",
+      "allowZero": true,
+      "required": true,
+      "description": "Monthly HOA dues in USD (0 if none)"
+    }
+  ],
+  "example": {
+    "borrower": "Sarah Jenkins",
+    "email": "sarah.jenkins@example.com",
+    "creditScore": "731",
+    "citizenship": "US citizen",
+    "address": "301 Cedar Park Ln",
+    "city": "Round Rock",
+    "state": "TX",
+    "zip": "78664",
+    "propertyType": "Single family",
+    "purchasePrice": "400000",
+    "asIsValue": "405000",
+    "loanAmount": "300000",
+    "rateType": "Fixed",
+    "interestOnly": "No",
+    "closingDate": "+45d",
+    "leaseStatus": "Leased",
+    "monthlyRent": "3300",
+    "leaseEnd": "+300d",
+    "annualTaxes": "7200",
+    "annualInsurance": "2100",
+    "monthlyHoa": "0"
+  },
+  "steps": [
+    {
+      "action": "navigate",
+      "to": "/loans/new/program",
+      "label": "Start a new loan application"
+    },
+    {
+      "action": "select",
+      "target": "#loanProgram",
+      "value": "Rental (DSCR)",
+      "label": "Program: Rental (DSCR)"
+    },
+    {
+      "action": "select",
+      "target": "#purpose",
+      "value": "Purchase",
+      "label": "Purpose: Purchase"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to borrower details",
+      "expect": {
+        "urlMatches": "/loans/new/borrower"
+      }
+    },
+    {
+      "action": "fill",
+      "target": "#borrowerName",
+      "value": "{{borrower}}",
+      "label": "Borrower: {{borrower}}"
+    },
+    {
+      "action": "select",
+      "target": "#entityType",
+      "value": "Individual",
+      "label": "Entity type: Individual"
+    },
+    {
+      "action": "fill",
+      "target": "#email",
+      "value": "{{email}}",
+      "label": "Email: {{email}}"
+    },
+    {
+      "action": "fill",
+      "target": "#creditScore",
+      "value": "{{creditScore}}",
+      "label": "Credit score: {{creditScore}}"
+    },
+    {
+      "action": "select",
+      "target": "#citizenship",
+      "value": "{{citizenship}}",
+      "label": "Citizenship: {{citizenship}}"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to property details",
+      "expect": {
+        "urlMatches": "/loans/new/property"
+      }
+    },
+    {
+      "action": "fill",
+      "target": "#address",
+      "value": "{{address}}",
+      "label": "Property address: {{address}}"
+    },
+    {
+      "action": "fill",
+      "target": "#city",
+      "value": "{{city}}",
+      "label": "City: {{city}}"
+    },
+    {
+      "action": "select",
+      "target": "#state",
+      "value": "{{state}}",
+      "label": "State: {{state}}"
+    },
+    {
+      "action": "fill",
+      "target": "#zip",
+      "value": "{{zip}}",
+      "label": "ZIP code: {{zip}}"
+    },
+    {
+      "action": "select",
+      "target": "#propertyType",
+      "value": "{{propertyType}}",
+      "label": "Property type: {{propertyType}}"
+    },
+    {
+      "action": "fill",
+      "target": "#purchasePrice",
+      "value": "{{purchasePrice}}",
+      "label": "Purchase price: ${{purchasePrice}}"
+    },
+    {
+      "action": "fill",
+      "target": "#asIsValue",
+      "value": "{{asIsValue}}",
+      "label": "As-is value: ${{asIsValue}}"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to loan terms",
+      "expect": {
+        "urlMatches": "/loans/new/terms"
+      }
+    },
+    {
+      "action": "fill",
+      "target": "#loanAmount",
+      "value": "{{loanAmount}}",
+      "label": "Loan amount: ${{loanAmount}}",
+      "failMessage": "Couldn't find the field for Loan amount."
+    },
+    {
+      "action": "select",
+      "target": "#termMonths",
+      "value": "360",
+      "label": "Term: 360 months (30 years)"
+    },
+    {
+      "action": "select",
+      "target": "#rateType",
+      "value": "{{rateType}}",
+      "label": "Rate type: {{rateType}}"
+    },
+    {
+      "action": "select",
+      "target": "#interestOnly",
+      "value": "{{interestOnly}}",
+      "label": "Interest-only: {{interestOnly}}"
+    },
+    {
+      "action": "fill",
+      "target": "#targetClosingDate",
+      "value": "{{closingDate}}",
+      "label": "Closing date: {{closingDate}}"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to rent roll",
+      "expect": {
+        "urlMatches": "/loans/new/rentRoll"
+      }
+    },
+    {
+      "action": "select",
+      "target": "#units-0-leaseStatus",
+      "value": "{{leaseStatus}}",
+      "label": "Unit status: {{leaseStatus}}"
+    },
+    {
+      "action": "fill",
+      "target": "#units-0-monthlyRent",
+      "value": "{{monthlyRent}}",
+      "label": "Monthly rent: ${{monthlyRent}}"
+    },
+    {
+      "action": "fill",
+      "target": "#units-0-leaseEnd",
+      "value": "{{leaseEnd}}",
+      "label": "Lease end: {{leaseEnd}}",
+      "optional": true
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to expenses",
+      "expect": {
+        "urlMatches": "/loans/new/expenses"
+      }
+    },
+    {
+      "action": "fill",
+      "target": "#annualTaxes",
+      "value": "{{annualTaxes}}",
+      "label": "Annual taxes: ${{annualTaxes}}"
+    },
+    {
+      "action": "fill",
+      "target": "#annualInsurance",
+      "value": "{{annualInsurance}}",
+      "label": "Annual insurance: ${{annualInsurance}}"
+    },
+    {
+      "action": "fill",
+      "target": "#monthlyHoa",
+      "value": "{{monthlyHoa}}",
+      "label": "Monthly HOA: ${{monthlyHoa}}"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to management",
+      "expect": {
+        "urlMatches": "/loans/new/management"
+      }
+    },
+    {
+      "action": "select",
+      "target": "#managementType",
+      "value": "Self-managed",
+      "label": "Management: Self-managed"
+    },
+    {
+      "action": "select",
+      "target": "#shortTermRental",
+      "value": "No",
+      "label": "Short-term rental: No"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to documents",
+      "expect": {
+        "urlMatches": "/loans/new/documents"
+      }
+    },
+    {
+      "action": "select",
+      "target": "#governmentIdStatus",
+      "value": "Will provide before closing",
+      "label": "Government ID: Will provide before closing"
+    },
+    {
+      "action": "select",
+      "target": "#bankStatementsStatus",
+      "value": "Will provide before closing",
+      "label": "Bank statements: Will provide before closing"
+    },
+    {
+      "action": "select",
+      "target": "#purchaseContractStatus",
+      "value": "Will provide before closing",
+      "label": "Purchase contract: Will provide before closing"
+    },
+    {
+      "action": "select",
+      "target": "#leasesStatus",
+      "value": "Will provide before closing",
+      "label": "Current leases: Will provide before closing",
+      "optional": true
+    },
+    {
+      "action": "select",
+      "target": "#insuranceQuoteStatus",
+      "value": "Will provide before closing",
+      "label": "Landlord insurance quote: Will provide before closing"
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to declarations",
+      "expect": {
+        "urlMatches": "/loans/new/declarations"
+      }
+    },
+    {
+      "action": "select",
+      "target": "#bankruptcy",
+      "value": "No",
+      "label": "Bankruptcy: No"
+    },
+    {
+      "action": "select",
+      "target": "#foreclosure",
+      "value": "No",
+      "label": "Foreclosure: No"
+    },
+    {
+      "action": "select",
+      "target": "#litigation",
+      "value": "No",
+      "label": "Pending lawsuit: No"
+    },
+    {
+      "action": "select",
+      "target": "#primaryResidence",
+      "value": "No",
+      "label": "Borrower will live in property: No"
+    },
+    {
+      "action": "check",
+      "target": "#certify",
+      "label": "Certify application",
+      "failMessage": "Couldn't check the certification box."
+    },
+    {
+      "action": "click",
+      "target": "#next",
+      "label": "Continue to review",
+      "expect": {
+        "urlMatches": "/loans/new/review"
+      }
+    },
+    {
+      "action": "waitFor",
+      "target": "#submitLoan",
+      "label": "Review application"
+    },
+    {
+      "action": "click",
+      "target": "#submitLoan",
+      "label": "Submit loan application",
+      "irreversible": true
+    }
+  ]
+}

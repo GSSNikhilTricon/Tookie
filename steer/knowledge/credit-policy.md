@@ -1,4 +1,5 @@
 # Acme Lending Credit Policy (v4.2, effective 1 Sept 2026)
+Roles: owner, employee
 
 Owner: Credit Committee. Fictional document for the Steer demo.
 
