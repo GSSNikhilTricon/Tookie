@@ -108,7 +108,7 @@ function checkValue(p, raw) {
   if (p.type === 'number') {
     const k = v.match(/^\$?(\d+(?:\.\d+)?)\s*k$/i);
     const n = k ? Number(k[1]) * 1000 : Number(v.replace(/[$,\s]/g, ''));
-    return Number.isFinite(n) && n > 0 ? { ok: true, value: String(Math.round(n)) } : { ok: false, problem: `${p.name} should be a positive number` };
+    return Number.isFinite(n) && (n > 0 || (p.allowZero && n === 0)) ? { ok: true, value: String(Math.round(n)) } : { ok: false, problem: `${p.name} should be a positive number` };
   }
   return { ok: true, value: v };
 }

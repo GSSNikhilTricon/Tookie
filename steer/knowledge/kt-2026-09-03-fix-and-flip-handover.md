@@ -1,4 +1,5 @@
 # KT session transcript: Fix and flip program handover
+Roles: owner, employee
 
 Date: 3 Sept 2026. Attendees: Laura Brennan (Chief Credit Officer), Raj Patel (Underwriter), Emily Chen (Processor), Daniel Ruiz (new Product Owner). Fictional transcript for the Steer demo.
 

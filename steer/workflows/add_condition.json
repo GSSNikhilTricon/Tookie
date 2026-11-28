@@ -2,7 +2,6 @@
   "id": "add_condition",
   "name": "Add a condition to a loan",
   "description": "Finds an existing loan by borrower name and adds an underwriting condition to it (type, assignee, description, due date).",
-  "kind": "write",
   "params": [
     { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Priya Shah)" },
     { "name": "type", "type": "choice", "required": true, "options": ["Appraisal", "Title", "Insurance", "Entity documents", "Bank statements", "Other"], "description": "Condition type" },
@@ -17,38 +16,6 @@
     "description": "Two most recent months of statements for Northgate Homes Inc",
     "dueDate": "+7d"
   },
-  "calls": [
-    { "method": "GET", "path": "/api/loans", "as": "loans" },
-    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" } },
-    {
-      "method": "POST",
-      "path": "/api/loans/{{loan.id}}/conditions",
-      "body": {
-        "type": "{{type}}",
-        "assignedTo": "{{assignedTo}}",
-        "description": "{{description}}",
-        "dueDate": "{{dueDate}}"
-      },
-      "as": "created"
-    }
-  ],
-  "verify": {
-    "method": "GET",
-    "path": "/api/loans/{{loan.id}}",
-    "as": "verifiedLoan",
-    "check": "verifiedLoan.conditions.some(c => c.description === '{{description}}')"
-  },
-  "show": {
-    "card": "created.condition",
-    "title": "Added Condition to {{loan.borrower.borrowerName}} ({{loan.id}})",
-    "fields": [
-      { "label": "Condition ID", "value": "{{created.condition.id}}" },
-      { "label": "Type", "value": "{{created.condition.type}}" },
-      { "label": "Assigned to", "value": "{{created.condition.assignedTo}}" },
-      { "label": "Description", "value": "{{created.condition.description}}" },
-      { "label": "Due date", "value": "{{created.condition.dueDate}}" },
-      { "label": "Status", "value": "{{created.condition.status}}", "pill": true }
-    ]
   "kind": "write",
   "calls": [
     { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
