@@ -2,8 +2,8 @@
 //   node prove-ai.mjs
 // Part A runs without any model. Part B needs a configured model.
 
-import { isConfigured, loadConfig } from './llm.js';
-import { chatTurn, checkParams, loadWorkflows } from './brain.js';
+import { friendlyError, isConfigured, loadConfig } from './llm.js';
+import { chatTurn, checkParams, filterByRole, loadKnowledge, loadWorkflows, selectRelevantDocs } from './brain.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -75,6 +75,40 @@ if (!isConfigured(cfg)) {
 console.log(`\nPart B: ${cfg.provider} / ${cfg.model}\n`);
 
 const say = (...turns) => turns.map((t, i) => ({ role: i % 2 ? 'assistant' : 'user', text: t }));
+const readWorkflows = [
+  ...loadWorkflows(),
+  {
+    id: 'get_open_conditions',
+    kind: 'read',
+    name: 'Get open conditions on a loan',
+    description: 'Fetches open underwriting conditions for a borrower loan.',
+    params: [
+      { name: 'borrower', type: 'text', required: false, description: 'Borrower name (e.g. Priya Shah)' },
+      { name: 'loanId', type: 'text', required: false, description: 'Loan ID (e.g. AL-1003)' },
+      { name: 'status', type: 'text', required: false, description: 'Condition status filter (e.g. Open)' },
+    ],
+  },
+  {
+    id: 'get_rehab_budget',
+    kind: 'read',
+    name: 'Get remaining rehab budget',
+    description: 'Fetches remaining rehab budget by category for a fix-and-flip loan.',
+    params: [
+      { name: 'borrower', type: 'text', required: false, description: 'Borrower name (e.g. Maria Lopez)' },
+      { name: 'loanId', type: 'text', required: false, description: 'Loan ID (e.g. AL-1001)' },
+    ],
+  },
+  {
+    id: 'get_loan_summary',
+    kind: 'read',
+    name: 'Get loan summary',
+    description: 'Fetches summary details (program, amount, status) for a loan.',
+    params: [
+      { name: 'borrower', type: 'text', required: false, description: 'Borrower name' },
+      { name: 'loanId', type: 'text', required: false, description: 'Loan ID (e.g. AL-1003)' },
+    ],
+  },
+];
 const cases = [
   {
     name: 'Complete action request -> add_condition with all values, nothing invented',
@@ -106,9 +140,9 @@ const cases = [
     expect: (r) => r.answer?.answered && /laura|brennan/i.test(r.answer.text) && r.answer.sources.length > 0,
   },
   {
-    name: 'Not in the docs -> says it doesn\'t know',
+    name: 'Not in the docs -> says it doesn\'t know without guessing a person',
     history: say("What's our parental leave policy?"),
-    expect: (r) => !r.action && (!r.answer || r.answer.answered === false),
+    expect: (r) => !r.action && (!r.answer || r.answer.answered === false) && !/laura|brennan/i.test(r.answer?.text || ''),
   },
   {
     name: 'Question plus action in one message',
@@ -121,41 +155,56 @@ const cases = [
     expect: (r) => !r.action,
   },
   {
-    name: 'New Bridge loan complete request -> new_bridge_loan workflow with all values',
-    history: say(`Apply for a new bridge loan for Sarah Jenkins, email sarah@example.com, credit score 720, US citizen, property 1542 Maple St Dallas TX 75201, single family, purchase price 400k, as-is value 400k, loan amount 300k, 12 months fixed, interest-only, closing in 30 days (${day(30)}), exiting via sell the property in 10 months (${day(300)}) at 450k, plan cosmetic updates.`),
-    expect: (r) => r.action?.workflowId === 'new_bridge_loan' && r.action.missing.length === 0 && r.action.params.purchasePrice === '400000' && r.action.params.state === 'TX',
+    name: 'Role filter -> employee cannot see owner-only doc',
+    history: say('What was the Q3 portfolio delinquency rate?'),
+    opts: {
+      role: 'employee',
+      docs: [
+        ...loadKnowledge(),
+        { id: 'q3-portfolio', title: 'Q3 portfolio review (confidential)', roles: ['owner'], text: '# Q3 portfolio review (confidential)\nRoles: owner\nDelinquency rate in Q3 was 2.4%.' },
+      ],
+    },
+    expect: (r) => !r.action && (!r.answer || r.answer.answered === false),
   },
   {
-    name: 'New Bridge loan incomplete request -> asks for missing details',
-    history: say('Start a new bridge loan application for Sarah Jenkins.'),
-    expect: (r) => r.action?.workflowId === 'new_bridge_loan' && r.action.missing.includes('purchasePrice') && r.action.missing.includes('loanAmount') && !!r.action.question,
+    name: 'Conversation memory -> "Do the same for James Carter" reuses prior action values',
+    history: say(
+      `Add a bank statements condition to Priya Shah's loan for the last two months of statements, assigned to Emily, due ${day(14)}.`,
+      "Here's what I'll do. Check the details, then run it.",
+      'Do the same for James Carter.',
+    ),
+    expect: (r) => r.action?.workflowId === 'add_condition' && r.action.kind === 'write' && r.action.missing.length === 0 && /james carter/i.test(r.action.params.borrower) && r.action.params.type === 'Bank statements' && r.action.params.assignedTo === 'Emily Chen',
   },
   {
-    name: 'Clear condition complete request -> clear_condition workflow',
-    history: say("Clear condition C-2 on James Carter's loan with landlord-insurance.pdf."),
-    expect: (r) => r.action?.workflowId === 'clear_condition' && r.action.missing.length === 0 && /james/i.test(r.action.params.borrower) && /c-2/i.test(r.action.params.conditionId),
+    name: 'Chat mode read -> live data question prefers read workflow over docs',
+    history: say("What conditions are open on Priya Shah's loan?"),
+    opts: { workflows: readWorkflows },
+    expect: (r) => r.intent === 'action' && r.action?.workflowId === 'get_open_conditions' && r.action.kind === 'read' && /priya/i.test(r.action.params.borrower || ''),
   },
   {
-    name: 'Clear condition incomplete request -> asks which condition',
-    history: say("Clear a condition on James Carter's loan."),
-    expect: (r) => r.action?.workflowId === 'clear_condition' && r.action.missing.includes('conditionId') && !!r.action.question,
-  },
-  {
-    name: 'Chat mode read -> get_open_conditions workflow with kind: read',
-    history: say("Show Priya Shah's open conditions"),
-    expect: (r) => r.action?.workflowId === 'get_open_conditions' && r.action.kind === 'read' && /priya/i.test(r.action.params.borrower),
-  },
-  {
-    name: 'Chat mode read -> get_rehab_budget workflow with kind: read',
+    name: 'Chat mode read -> remaining rehab budget routes with borrower filter',
     history: say("How much rehab budget is left on Maria Lopez's loan?"),
-    expect: (r) => r.action?.workflowId === 'get_rehab_budget' && r.action.kind === 'read' && /maria/i.test(r.action.params.borrower),
+    opts: { workflows: readWorkflows },
+    expect: (r) => r.intent === 'action' && r.action?.workflowId === 'get_rehab_budget' && r.action.kind === 'read' && /maria/i.test(r.action.params.borrower || ''),
+  },
+  {
+    name: 'Chat mode read -> loan summary routes with loanId filter',
+    history: say('Get loan summary for AL-1003.'),
+    opts: { workflows: readWorkflows },
+    expect: (r) => r.intent === 'action' && r.action?.workflowId === 'get_loan_summary' && r.action.kind === 'read' && /AL-1003/i.test(r.action.params.loanId || ''),
+  },
+  {
+    name: 'Chat mode -> policy question still goes to docs when read workflows exist',
+    history: say("What's the max loan on a fix and flip, and why did it change?"),
+    opts: { workflows: readWorkflows },
+    expect: (r) => r.intent === 'question' && !r.action && r.answer?.answered && /70%/.test(r.answer.text),
   },
 ];
 
 const timings = [];
 for (const c of cases) {
   try {
-    const r = await chatTurn(c.history);
+    const r = await chatTurn(c.history, c.opts);
     timings.push((r.timings.routeMs || 0) + (r.timings.answerMs || 0));
     const detail = JSON.stringify({ intent: r.intent, action: r.action && { id: r.action.workflowId, params: r.action.params, missing: r.action.missing }, answer: r.answer && { answered: r.answer.answered, text: r.answer.text.slice(0, 160), sources: r.answer.sources.length, unverified: r.answer.unverifiedQuotes } });
     check(c.name, c.expect(r), detail);

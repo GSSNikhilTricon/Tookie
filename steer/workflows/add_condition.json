@@ -49,6 +49,31 @@
       { "label": "Due date", "value": "{{created.condition.dueDate}}" },
       { "label": "Status", "value": "{{created.condition.status}}", "pill": true }
     ]
+  "kind": "write",
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan", "option": "{{id}} · {{borrower.borrowerName}} ({{program.loanProgram}})", "failMessage": "No loan found for {{borrower}}." }, "label": "Find {{borrower}}'s loan" },
+    { "method": "POST", "path": "/api/loans/{{loan.id}}/conditions", "body": { "type": "{{type}}", "assignedTo": "{{assignedTo}}", "description": "{{description}}", "dueDate": "{{dueDate}}" }, "as": "created", "label": "Add the {{type}} condition to {{loan.id}}" }
+  ],
+  "verify": {
+    "calls": [
+      { "method": "GET", "path": "/api/loans/{{loan.id}}", "as": "after", "label": "Read {{loan.id}} back" },
+      { "find": { "from": "after.conditions", "where": { "id": "{{created.condition.id}}", "type": "{{type}}" }, "as": "saved", "failMessage": "Condition {{created.condition.id}} isn't on the loan." }, "label": "Confirm {{created.condition.id}} is saved" }
+    ]
+  },
+  "show": {
+    "title": "Added {{saved.id}} to {{loan.id}} · {{loan.borrower.borrowerName}}",
+    "card": "saved",
+    "fields": [
+      { "label": "Condition", "path": "id" },
+      { "label": "Type", "path": "type" },
+      { "label": "Description", "path": "description" },
+      { "label": "Assigned to", "path": "assignedTo" },
+      { "label": "Due", "path": "dueDate" },
+      { "label": "Status", "path": "status", "pill": true },
+      { "label": "Loan status", "path": "after.status", "from": "root", "pill": true }
+    ],
+    "link": "/loans/{{loan.id}}/conditions"
   },
   "steps": [
     { "action": "navigate", "to": "/loans", "label": "Open the loans list" },

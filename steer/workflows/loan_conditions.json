@@ -1,0 +1,30 @@
+{
+  "id": "loan_conditions",
+  "kind": "read",
+  "name": "Show a loan's conditions",
+  "description": "Looks up a loan by borrower name and lists its underwriting conditions (open, satisfied, or all) with type, assignee, due date and status.",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Priya Shah)" },
+    { "name": "status", "type": "choice", "required": false, "options": ["Open", "Satisfied", "All"], "description": "Which conditions to show; default all" }
+  ],
+  "example": { "borrower": "Priya Shah", "status": "Open" },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan", "option": "{{id}} · {{borrower.borrowerName}} ({{program.loanProgram}})", "failMessage": "No loan found for {{borrower}}." }, "label": "Find {{borrower}}'s loan" }
+  ],
+  "show": {
+    "title": "{{status}} conditions on {{loan.id}} · {{loan.borrower.borrowerName}}",
+    "table": "loan.conditions",
+    "filter": { "status": "{{status}}" },
+    "columns": [
+      { "label": "ID", "path": "id" },
+      { "label": "Type", "path": "type" },
+      { "label": "Description", "path": "description" },
+      { "label": "Assigned to", "path": "assignedTo" },
+      { "label": "Due", "path": "dueDate" },
+      { "label": "Status", "path": "status", "pill": true }
+    ],
+    "empty": "No {{status}} conditions on this loan.",
+    "link": "/loans/{{loan.id}}/conditions"
+  }
+}

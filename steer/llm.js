@@ -40,6 +40,20 @@ class LlmError extends Error {
   }
 }
 
+export function friendlyError(err) {
+  const status = err?.status && err.status < 600 ? err.status : 500;
+  const msg = String(err?.message || '');
+  if (status === 429) return { status: 429, message: 'The AI is busy, try again in a few seconds.' };
+  if (status === 401 || status === 403) return { status, message: 'AI authentication failed. Check the API key in config.json.' };
+  if (status === 504) return { status: 504, message: 'The AI took too long to respond. Try again in a moment.' };
+  if (status === 503 && /not configured|no model/i.test(msg)) return { status: 503, message: msg };
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|network/i.test(msg)) {
+    return { status: 503, message: 'Could not reach the AI service. Check your connection and try again.' };
+  }
+  if (status >= 500 && status <= 503) return { status, message: 'The AI service is temporarily unavailable. Try again in a few seconds.' };
+  return { status, message: 'The AI ran into a problem. Try again in a moment.' };
+}
+
 // Retries rate limits (429), waiting as long as the provider suggests.
 async function post(url, headers, body, timeoutMs, attempt = 0) {
   try {
