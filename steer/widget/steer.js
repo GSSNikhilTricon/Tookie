@@ -1207,6 +1207,7 @@
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
     });
     if (thinking) parts.push('<div class="msg bot typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>');
+    if (serverError) parts.push(`<div class="msg note">${esc(serverError)}</div>`);
     if (apiRun) parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(apiRun.name)}</h4><span class="status running">Working</span></div>${callSteps(apiRun.log)}</div>`);
     if (run) parts.push(runCard(run));
     if (trayOpen) parts.push(trayCard());
@@ -1324,6 +1325,7 @@
   });
 
   let thinking = false;
+  let serverError = '';
   let rec = null;
   let listening = false;
   const defaultPlaceholder = $('input').placeholder;
@@ -1467,8 +1469,15 @@
   });
 
   // ---------- start ----------
-  api('/api/workflows').then((list) => { workflows = list; render(); }).catch(() => {
-    pushChat({ role: 'note', text: `Can't reach the Tookie server at ${BASE}.` });
+  api('/api/workflows').then((list) => {
+    workflows = list;
+    serverError = '';
+    const cleaned = chat().filter((m) => !(m.role === 'note' && /^Can't reach the (?:Steer|Tookie) server at /.test(m.text || '')));
+    if (cleaned.length !== chat().length) save(KEY.chat, cleaned);
+    render();
+  }).catch(() => {
+    serverError = `Can't reach the Tookie server at ${BASE}.`;
+    render();
   });
   const resume = () => setTimeout(() => {
     const run = load(KEY.run);
