@@ -42,6 +42,7 @@ function catalog(workflows) {
   return workflows.map((w) => ({
     id: w.id,
     name: w.name,
+    kind: w.kind || 'write',
     description: w.description,
     params: w.params.map((p) => ({
       name: p.name, type: p.type, required: p.required, description: p.description,
@@ -66,6 +67,7 @@ Reply with only this JSON object:
 
 Rules:
 - "action" whenever the user asks you to do something one of the workflows covers, even if details are missing. Missing details are fine: leave them out of params and the app will ask for them. Never turn a request to do something into a question.
+- Workflows with kind "read" fetch live data from the app (loans, conditions, budgets). When a request asks about a specific loan's current data ("What conditions are open on Priya's loan?"), use the read workflow, not a question: live data beats documents.
 - "question" for questions about policy, process, people or history. "question_and_action" when they ask both.
 - params: include only values the user stated or clearly implied anywhere in the conversation. Never invent or guess values; leave unknown ones out.
 - choice params: use the exact option text. dates: YYYY-MM-DD, resolved against today. numbers: digits only (12k -> 12000).
@@ -198,11 +200,12 @@ export async function chatTurn(history) {
       const { params, missing, problems } = checkParams(wf, r.params);
       out.action = {
         workflowId: wf.id,
+        kind: wf.kind || 'write',
         params,
         missing: missing.map((p) => p.name),
         problems,
         question: missing.length || problems.length ? missingQuestion(wf, missing, problems) : '',
-        summary: `Here's what I'll do. Check the details, then run it.`,
+        summary: wf.kind === 'read' ? '' : `Here's what I'll do. Check the details, then run it.`,
       };
       if (!missing.length && problems.length) out.action.missing = ['(fix values)'];
     }

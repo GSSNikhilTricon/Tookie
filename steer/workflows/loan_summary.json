@@ -1,0 +1,30 @@
+{
+  "id": "loan_summary",
+  "kind": "read",
+  "name": "Show a loan summary",
+  "description": "Looks up a loan by borrower name and shows its status, program, amount, property and key dates.",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Maria Lopez)" }
+  ],
+  "example": { "borrower": "Maria Lopez" },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "match", "option": "{{id}} · {{borrower.borrowerName}} ({{program.loanProgram}})", "failMessage": "No loan found for {{borrower}}." }, "label": "Find {{borrower}}'s loan" },
+    { "method": "GET", "path": "/api/loans/{{match.id}}", "as": "loan", "label": "Load {{match.id}}" }
+  ],
+  "show": {
+    "title": "{{loan.id}} · {{loan.borrower.borrowerName}}",
+    "card": "loan",
+    "fields": [
+      { "label": "Status", "path": "status", "pill": true },
+      { "label": "Program", "path": "program.loanProgram" },
+      { "label": "Purpose", "path": "program.purpose" },
+      { "label": "Loan amount", "path": "terms.loanAmount", "format": "money" },
+      { "label": "Entity", "path": "borrower.entityName" },
+      { "label": "Property", "template": "{{property.address}}, {{property.city}}, {{property.state}}" },
+      { "label": "Target closing", "path": "terms.targetClosingDate" },
+      { "label": "Submitted", "path": "submittedAt", "format": "date" }
+    ],
+    "link": "/loans/{{loan.id}}"
+  }
+}

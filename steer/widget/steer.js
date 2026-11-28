@@ -16,7 +16,7 @@
   const BASE = new URL(document.currentScript.src).origin;
   const STEP_DELAY = 450;          // pause between steps so people can follow along
   const FIND_TIMEOUT = 8000;       // how long to wait for an element or URL
-  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open' };
+  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide' };
 
   // ---------- storage ----------
   const load = (k, fallback = null) => {
@@ -58,7 +58,7 @@
     const out = [];
     const add = (step, ctx) => {
       const s = { ...step };
-      for (const key of ['target', 'value', 'to', 'label', 'failMessage']) if (s[key] != null) s[key] = fillTemplate(s[key], ctx);
+      for (const key of ['target', 'value', 'to', 'label', 'failMessage', 'fileName']) if (s[key] != null) s[key] = fillTemplate(s[key], ctx);
       if (s.optional && !String(s.value ?? '').trim()) return; // optional step with no value: skip
       out.push(s);
     };
@@ -165,6 +165,28 @@
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return;
       }
+      case 'check': {
+        // value "false" unticks; anything else ticks
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the checkbox for "${step.label}" (${step.target}).`);
+        const want = String(step.value ?? 'true').toLowerCase() !== 'false';
+        highlight(el);
+        if (el.checked !== want) el.click();
+        return;
+      }
+      case 'upload': {
+        // Attaches a small placeholder file so file inputs can be tested without real documents.
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the file field for "${step.label}" (${step.target}).`);
+        const name = step.fileName || 'document.pdf';
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([`Placeholder for ${name}, attached by Steer.`], name, { type: name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' }));
+        highlight(el.closest('label') || el);
+        el.files = transfer.files;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
       case 'click':
       case 'clickFirst': {
         const el = await find(step.target);
@@ -195,6 +217,11 @@
       const el = await find(step.target, 2000);
       const expected = step.action === 'select' ? matchOption(el, step.value)?.value : step.value;
       if (!el || el.value !== expected) throw new StepFailure(`"${step.label}" didn't keep its value (got "${el ? el.value : 'nothing'}").`);
+    }
+    if (step.action === 'check') {
+      const el = await find(step.target, 2000);
+      const want = String(step.value ?? 'true').toLowerCase() !== 'false';
+      if (!el || el.checked !== want) throw new StepFailure(`"${step.label}" didn't stay ${want ? 'ticked' : 'unticked'}.`);
     }
     const ex = step.expect || {};
     if (ex.urlMatches) {
@@ -237,6 +264,14 @@
         run.status = 'awaiting_user';
         logStep(run, run.index, 'awaiting', `Review the page, then click "${el.innerText.trim() || step.label}" yourself.`);
         save(KEY.run, run);
+        // Never cover the button the person has to click: collapse the panel if it overlaps.
+        await sleep(400);
+        const a = el.getBoundingClientRect();
+        const b = panel.getBoundingClientRect();
+        if (!panel.hidden && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          panel.hidden = true;
+          save(KEY.open, false);
+        }
         render();
         el.addEventListener('click', () => {
           const r = load(KEY.run);
@@ -283,6 +318,157 @@
     runLoop();
   }
 
+  // ---------- chat mode: API runner ----------
+  // Runs a workflow's `calls` against the host app's own API (same origin, so
+  // the user's session and permissions apply). Nothing navigates. A write is
+  // only reported as done once its `verify` calls read the change back.
+  const getPath = (obj, p) => String(p || '').split('.').filter(Boolean).reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  function fillDeep(v, ctx) {
+    if (typeof v === 'string') {
+      const whole = v.match(/^\{\{\s*([\w.]+)\s*\}\}$/); // keep non-string values intact
+      if (whole) { const x = getPath(ctx, whole[1]); return x == null ? '' : x; }
+      return fillTemplate(v, ctx);
+    }
+    if (Array.isArray(v)) return v.map((x) => fillDeep(x, ctx));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillDeep(x, ctx)]));
+    return v;
+  }
+  const norm = (s) => String(s ?? '').trim().toLowerCase();
+  // Exact (case-insensitive) matches first; otherwise "contains", so "Priya" finds "Priya Shah".
+  function matchWhere(list, where, ctx) {
+    const conds = Object.entries(fillDeep(where, ctx)).filter(([, v]) => norm(v) !== '');
+    const exact = list.filter((r) => conds.every(([p, v]) => norm(getPath(r, p)) === norm(v)));
+    if (exact.length) return exact;
+    return list.filter((r) => conds.every(([p, v]) => norm(getPath(r, p)).includes(norm(v))));
+  }
+
+  class CallFailure extends Error {}
+  class ChoiceNeeded extends Error {}
+
+  async function appCall(method, path, body) {
+    let res;
+    try {
+      res = await fetch(path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) { throw new CallFailure(`Couldn't reach the app (${method} ${path}).`); }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const details = data && Array.isArray(data.errors) ? ' ' + data.errors.map((e) => (typeof e === 'string' ? e : e.message || JSON.stringify(e))).join(' ') : '';
+      throw new CallFailure(`The app said: ${(data && data.message) || `${res.status} ${res.statusText}`}${details}`);
+    }
+    return data;
+  }
+
+  async function runItems(items, ctx, live) {
+    for (const item of items || []) {
+      const entry = { label: fillTemplate(item.label || (item.find ? `Find ${item.find.as}` : `${item.method} ${item.path}`), ctx), status: 'running' };
+      live.log.push(entry);
+      renderSoon();
+      try {
+        if (item.find) {
+          const f = item.find;
+          const list = getPath(ctx, f.from);
+          if (!Array.isArray(list)) throw new CallFailure(`Expected a list at "${f.from}".`);
+          const picked = ctx.__pick && ctx.__pick[f.as];
+          let matches = picked ? list.filter((r) => String(r.id) === String(picked)) : matchWhere(list, f.where || {}, ctx);
+          if (!matches.length) throw new CallFailure(fillTemplate(f.failMessage, ctx) || `Nothing matched in ${f.from}.`);
+          if (matches.length > 1) {
+            throw Object.assign(new ChoiceNeeded(`More than one match. Which one did you mean?`), {
+              as: f.as,
+              options: matches.slice(0, 8).map((r) => ({ id: r.id, label: f.option ? fillTemplate(f.option, r) : String(r.id) })),
+            });
+          }
+          ctx[f.as] = matches[0];
+        } else {
+          const method = (item.method || 'GET').toUpperCase();
+          const path = fillTemplate(item.path, ctx);
+          const body = item.body ? fillDeep(item.body, ctx) : undefined;
+          const data = await appCall(method, path, body);
+          if (item.as) ctx[item.as] = data;
+        }
+        entry.status = 'done';
+      } catch (err) {
+        entry.status = err instanceof ChoiceNeeded ? 'done' : 'failed'; // the reason is shown once, under the steps
+        throw err;
+      } finally {
+        renderSoon();
+      }
+    }
+  }
+
+  function formatValue(v, format) {
+    if (v == null || v === '') return '';
+    if (format === 'money' && !isNaN(Number(v))) return '$' + Number(v).toLocaleString('en-US');
+    if (format === 'date' && !isNaN(Date.parse(v))) return String(v).slice(0, 10);
+    if (Array.isArray(v)) return v.length + ' items';
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+
+  // Turns the `show` spec into plain data (stored in the chat, rendered by resultCard).
+  function buildResult(wf, ctx) {
+    const show = wf.show || {};
+    const title = fillTemplate(show.title || wf.name, ctx).replace(/^All /, '').trim().replace(/^./, (c) => c.toUpperCase());
+    const link = show.link ? fillTemplate(show.link, ctx) : '';
+    if (show.table) {
+      let rows = getPath(ctx, show.table);
+      if (!Array.isArray(rows)) rows = [];
+      const filter = Object.entries(fillDeep(show.filter || {}, ctx)).filter(([, v]) => norm(v) && norm(v) !== 'all');
+      rows = rows.filter((r) => filter.every(([p, v]) => norm(getPath(r, p)) === norm(v)));
+      const columns = (show.columns || []).map((c) => (typeof c === 'string' ? { label: c, path: c } : c));
+      return {
+        type: 'table', title, link,
+        empty: fillTemplate(show.empty || 'Nothing to show.', ctx).replace(/\s+/g, ' '),
+        columns: columns.map((c) => ({ label: c.label, pill: !!c.pill })),
+        rows: rows.map((r) => columns.map((c) => formatValue(c.template ? fillTemplate(c.template, r) : getPath(r, c.path), c.format))),
+      };
+    }
+    if (show.card) {
+      const rec = getPath(ctx, show.card) || {};
+      return {
+        type: 'card', title, link,
+        fields: (show.fields || []).map((fd) => {
+          const src = fd.from === 'root' ? ctx : rec;
+          return { label: fd.label, pill: !!fd.pill, value: formatValue(fd.template ? fillTemplate(fd.template, src) : getPath(src, fd.path), fd.format) };
+        }).filter((fd) => fd.value !== ''),
+      };
+    }
+    return { type: 'card', title, link, fields: [] };
+  }
+
+  const renderSoon = () => render();
+  let apiRun = null; // the call run currently in progress (live view)
+  async function startApiRun(workflow, params, pick) {
+    const resolved = resolveParams(params);
+    const ctx = { ...resolved, __pick: pick || {} };
+    apiRun = { name: workflow.name, kind: workflow.kind || 'write', log: [] };
+    render();
+    const entry = { role: 'apirun', workflowId: workflow.id, params: resolved, name: workflow.name, kind: apiRun.kind };
+    try {
+      await runItems(workflow.calls, ctx, apiRun);
+      if (workflow.verify) {
+        try {
+          await runItems(workflow.verify.calls, ctx, apiRun);
+        } catch (err) {
+          throw new CallFailure(`The change was sent, but I couldn't confirm it by reading it back: ${err.message} Check the page before trying again.`);
+        }
+      }
+      entry.status = 'done';
+      entry.result = buildResult(workflow, ctx);
+    } catch (err) {
+      if (err instanceof ChoiceNeeded) {
+        entry.status = 'choose';
+        entry.message = err.message;
+        entry.choice = { as: err.as, options: err.options, pick: pick || {} };
+      } else {
+        entry.status = 'failed';
+        entry.message = err instanceof CallFailure ? err.message : `Unexpected error: ${err.message}`;
+      }
+    }
+    entry.log = apiRun.log;
+    apiRun = null;
+    pushChat(entry);
+  }
+
   // ---------- backend ----------
   async function api(path, body) {
     const res = await fetch(`${BASE}${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -297,6 +483,18 @@
   host.id = 'steer-host';
   document.documentElement.appendChild(host);
   const root = host.attachShadow({ mode: 'open' });
+
+  // A modal <dialog> sits in the browser's top layer and makes the rest of the
+  // page inert, which would leave the panel visible but unclickable. While a
+  // modal is open, live inside it; move back out when it closes.
+  function placeHost() {
+    const modal = [...document.querySelectorAll('dialog[open]')].reverse().find((d) => {
+      try { return d.matches(':modal'); } catch { return false; }
+    });
+    const target = modal || document.documentElement;
+    if (host.parentNode !== target) target.appendChild(host);
+  }
+  new MutationObserver(placeHost).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   root.innerHTML = `
     <style>
       :host { all: initial; }
@@ -312,6 +510,11 @@
       .msg.user { background: #1f5eff; color: #fff; align-self: flex-end; }
       .msg.bot { background: #fff; border: 1px solid #e3e6eb; align-self: flex-start; }
       .msg.note { background: #fff6e0; color: #6b4a00; align-self: stretch; font-size: 13px; }
+      .typing { display: flex; gap: 4px; padding: 12px 14px; }
+      .typing span { width: 7px; height: 7px; border-radius: 50%; background: #98a1ae; animation: steer-dot 1s infinite ease-in-out; }
+      .typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+      @keyframes steer-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+      button:disabled, input:disabled { opacity: .6; cursor: progress; }
       .sources { margin-top: 8px; border-top: 1px solid #eef0f3; padding-top: 6px; font-size: 12px; color: #5d6878; }
       .sources q { display: block; margin: 4px 0 0; font-style: italic; }
       .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; }
@@ -339,10 +542,28 @@
       .status.failed { background: #fdecec; color: #c62f2f; }
       .status.awaiting_user { background: #fff6e0; color: #8a5a00; }
       .status.running { background: #e8eeff; color: #1f5eff; }
+      .panel.wide { width: min(980px, calc(100vw - 40px)); height: calc(100vh - 110px); }
+      header .hbtns { display: flex; gap: 6px; }
+      header .b { background: transparent; color: #fff; border-color: #374151; }
+      .result { align-self: stretch; }
+      .result .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .result h4 { margin: 0; }
+      .tw { overflow-x: auto; border: 1px solid #eef0f3; border-radius: 8px; }
+      table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+      table.t th { text-align: left; background: #f3f5f8; color: #5d6878; font-weight: 600; padding: 6px 8px; white-space: nowrap; }
+      table.t td { padding: 6px 8px; border-top: 1px solid #eef0f3; vertical-align: top; }
+      .more { font-size: 12px; color: #5d6878; margin-top: 6px; }
+      .pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #eef1f5; color: #3b4552; white-space: nowrap; }
+      .pill.open, .pill.submitted, .pill.pending, .pill.under-review { background: #fff6e0; color: #8a5a00; }
+      .pill.satisfied, .pill.paid, .pill.funded, .pill.approved, .pill.cleared { background: #e7f6ed; color: #1f8a4c; }
+      .pill.rejected, .pill.declined, .pill.overdue { background: #fdecec; color: #c62f2f; }
+      a.lnk { font-size: 12.5px; color: #1f5eff; font-weight: 600; text-decoration: none; white-space: nowrap; }
+      .mini { font-size: 12px; color: #5d6878; }
+      .mini.err { color: #c62f2f; font-size: 13px; }
     </style>
     <button class="fab" id="fab">Steer</button>
     <section class="panel" id="panel" hidden>
-      <header><div><b>Steer</b><br><small>Ask about our process, or ask me to do something</small></div><button class="b" id="close">✕</button></header>
+      <header><div><b>Steer</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><button class="b" id="wide" title="Bigger view">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
       <div class="body" id="body"></div>
       <footer><input id="input" placeholder="e.g. Add a title condition to Priya Shah's loan…"><button class="b p" id="send">Send</button></footer>
     </section>`;
@@ -352,6 +573,9 @@
   $('fab').addEventListener('click', () => { panel.hidden = !panel.hidden; save(KEY.open, !panel.hidden); render(); });
   $('close').addEventListener('click', () => { panel.hidden = true; save(KEY.open, false); });
   if (load(KEY.open)) panel.hidden = false;
+  const setWide = (on) => { panel.classList.toggle('wide', on); $('wide').textContent = on ? '⤡' : '⤢'; $('wide').title = on ? 'Smaller view' : 'Bigger view'; save(KEY.wide, on); };
+  $('wide').addEventListener('click', () => setWide(!panel.classList.contains('wide')));
+  setWide(!!load(KEY.wide));
 
   // chat: [{role:'user'|'bot'|'note', text, sources?, proposal?}]
   const chat = () => load(KEY.chat, []);
@@ -364,9 +588,59 @@
       if (Array.isArray(v)) v = v.map((r) => Object.values(r).filter(Boolean).join(' ')).join('; ');
       return v ? `<dt>${esc(p.name)}</dt><dd>${esc(v)}</dd>` : '';
     }).join('');
+    const chatMode = !!workflow.calls;
+    const hasSteps = !!(workflow.steps && workflow.steps.length);
+    const isRead = workflow.kind === 'read';
+    const buttons = isRead
+      ? `<button class="b p" data-run="${proposalIndex}">Get it</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button>`
+      : chatMode
+      ?`<button class="b p" data-run="${proposalIndex}">Do it</button>${hasSteps ? `<button class="b" data-page="${proposalIndex}">Show me on the page</button>` : ''}<button class="b" data-dismiss="${proposalIndex}">Cancel</button>`
+      : `<button class="b p" data-page="${proposalIndex}">Run it</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button>`;
+    const note = isRead
+      ? 'Read only: this fetches data and changes nothing.'
+      : chatMode
+      ?`Nothing changes until you click Do it. I'll make the change through Acme's API as you, then read it back to confirm.${hasSteps ? ' Or I can fill in the page and let you click Save.' : ''}`
+      : `I'll stop before the final save or submit so you can check it.`;
     return `<div class="card"><h4>${esc(workflow.name)}</h4><dl class="kv">${rows}</dl>
-      <div class="row"><button class="b p" data-run="${proposalIndex}">Run it</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button></div>
-      <div style="font-size:12px;color:#5d6878;margin-top:6px">I'll stop before the final save or submit so you can check it.</div></div>`;
+      <div class="row">${buttons}</div>
+      <div class="mini" style="margin-top:6px">${note}</div></div>`;
+  }
+
+  const MAX_ROWS = 10;
+  const pill = (v) => `<span class="pill ${esc(norm(v).replace(/\s+/g, '-'))}">${esc(v)}</span>`;
+  function resultCard(r) {
+    const link = r.link ? `<a class="lnk" href="${esc(r.link)}">Open in Acme ↗</a>` : '';
+    let content = '';
+    if (r.type === 'table') {
+      if (!r.rows.length) content = `<div class="mini">${esc(r.empty)}</div>`;
+      else {
+        const head = r.columns.map((c) => `<th>${esc(c.label)}</th>`).join('');
+        const body = r.rows.slice(0, MAX_ROWS).map((row) => `<tr>${row.map((v, i) => `<td>${r.columns[i].pill && v ? pill(v) : esc(v)}</td>`).join('')}</tr>`).join('');
+        content = `<div class="tw"><table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+          <div class="more">${r.rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${r.rows.length}. ` : `${r.rows.length} ${r.rows.length === 1 ? 'row' : 'rows'}.`}</div>`;
+      }
+    } else {
+      content = `<dl class="kv" style="margin:0">${r.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${f.pill ? pill(f.value) : esc(f.value)}</dd>`).join('')}</dl>`;
+    }
+    return `<div class="card result"><div class="top"><h4>${esc(r.title)}</h4>${link}</div>${content}</div>`;
+  }
+
+  function callSteps(log) {
+    const icon = { done: '✓', running: '⟳', failed: '✗' };
+    return `<ul class="steps">${log.map((s) => `<li class="${s.status}"><span class="i">${icon[s.status] || '○'}</span><span>${esc(s.label)}${s.message ? `<div class="m">${esc(s.message)}</div>` : ''}</span></li>`).join('')}</ul>`;
+  }
+
+  function apiRunEntry(m, i) {
+    if (m.status === 'done') {
+      const steps = `<details style="margin-top:6px"><summary>${m.kind === 'read' ? 'How I got this' : 'What I did'} (${m.log.length} API calls, no page changes)</summary>${callSteps(m.log)}</details>`;
+      return resultCard(m.result).replace(/<\/div>$/, `${steps}</div>`);
+    }
+    if (m.status === 'choose') {
+      return `<div class="card"><h4>${esc(m.name)}</h4><div style="margin-bottom:8px">${esc(m.message)}</div>
+        <div class="row">${m.choice.options.map((o, k) => `<button class="b" data-pick="${i}:${k}" ${m.choice.used ? 'disabled' : ''}>${esc(o.label)}</button>`).join('')}</div></div>`;
+    }
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(m.name)}</h4><span class="status failed">Stopped</span></div>
+      ${callSteps(m.log)}<div class="mini err" style="margin-top:8px">${esc(m.message)}${m.kind === 'read' ? '' : ' Nothing was reported as done.'}</div></div>`;
   }
 
   function runCard(run) {
@@ -384,10 +658,13 @@
   }
 
   function render() {
+    const current = load(KEY.run);
+    $('fab').textContent = current && current.status === 'awaiting_user' ? 'Steer · your turn' : current && current.status === 'running' ? 'Steer · working…' : 'Steer';
     if (panel.hidden) return;
     const body = $('body');
     const run = load(KEY.run);
     const parts = chat().map((m, i) => {
+      if (m.role === 'apirun') return apiRunEntry(m, i);
       if (m.proposal) {
         const wf = workflows.find((w) => w.id === m.proposal.workflowId);
         if (!wf) return '';
@@ -397,6 +674,8 @@
         ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
     });
+    if (thinking) parts.push('<div class="msg bot typing" aria-label="Steer is thinking"><span></span><span></span><span></span></div>');
+    if (apiRun) parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(apiRun.name)}</h4><span class="status running">Working</span></div>${callSteps(apiRun.log)}</div>`);
     if (run) parts.push(runCard(run));
     parts.push(`<details ${chat().length ? '' : 'open'}><summary>Test a workflow (no AI needed)</summary>
       ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
@@ -412,12 +691,27 @@
       const wf = workflows.find((w) => w.id === t.dataset.example);
       pushChat({ role: 'bot', text: `Example run of "${wf.name}":`, proposal: { workflowId: wf.id, params: wf.example } });
     }
-    if (t.dataset.run != null) {
+    if (t.dataset.run != null || t.dataset.page != null) {
+      if (apiRun) return;
       const c = chat();
-      const m = c[Number(t.dataset.run)];
+      const m = c[Number(t.dataset.run ?? t.dataset.page)];
       m.proposal.used = true;
       save(KEY.chat, c);
-      startRun(workflows.find((w) => w.id === m.proposal.workflowId), m.proposal.params);
+      const wf = workflows.find((w) => w.id === m.proposal.workflowId);
+      if (t.dataset.run != null && wf.calls) startApiRun(wf, m.proposal.params);
+      else startRun(wf, m.proposal.params);
+    }
+    if (t.dataset.pick) {
+      if (apiRun) return;
+      const [i, k] = t.dataset.pick.split(':').map(Number);
+      const c = chat();
+      const m = c[i];
+      if (m.choice.used) return;
+      m.choice.used = true;
+      save(KEY.chat, c);
+      const opt = m.choice.options[k];
+      pushChat({ role: 'user', text: opt.label });
+      startApiRun(workflows.find((w) => w.id === m.workflowId), m.params, { ...m.choice.pick, [m.choice.as]: opt.id });
     }
     if (t.dataset.dismiss != null) {
       const c = chat();
@@ -433,21 +727,38 @@
     if (t.id === 'clearRun') { sessionStorage.removeItem(KEY.run); render(); }
   });
 
+  let thinking = false;
+  function setThinking(on) {
+    thinking = on;
+    $('send').disabled = on;
+    $('input').disabled = on;
+    render();
+    if (!on) $('input').focus();
+  }
+
   async function send() {
     const input = $('input');
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || thinking) return;
     input.value = '';
     pushChat({ role: 'user', text });
+    setThinking(true);
     const history = chat().filter((m) => m.role === 'user' || m.role === 'bot').map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '' }));
     try {
       const r = await api('/api/chat', { messages: history, page: location.pathname });
       if (r.answer) pushChat({ role: 'bot', text: r.answer.text, sources: r.answer.sources });
       if (r.action && r.action.missing.length) pushChat({ role: 'bot', text: r.action.question });
-      else if (r.action) pushChat({ role: 'bot', text: r.action.summary || 'Here is what I will do:', proposal: { workflowId: r.action.workflowId, params: r.action.params } });
+      else if (r.action) {
+        const wf = workflows.find((w) => w.id === r.action.workflowId);
+        // Reads with everything known run straight away: nothing changes, so no preview.
+        if (wf && wf.calls && (wf.kind || r.action.kind) === 'read') await startApiRun(wf, r.action.params);
+        else pushChat({ role: 'bot', text: r.action.summary || 'Here is what I will do:', proposal: { workflowId: r.action.workflowId, params: r.action.params } });
+      }
       if (!r.answer && !r.action) pushChat({ role: 'bot', text: r.reply || "I'm not sure how to help with that." });
     } catch (err) {
       pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Test a workflow" below.` : `Something went wrong: ${err.message}` });
+    } finally {
+      setThinking(false);
     }
   }
   $('send').addEventListener('click', send);
