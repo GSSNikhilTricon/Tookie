@@ -1,0 +1,9 @@
+# API keys and local settings
+config.json
+.env
+.env.*
+
+# Runtime data (recreated from sample data on start)
+acme-lending/data.json
+
+node_modules/

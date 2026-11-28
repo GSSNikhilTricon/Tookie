@@ -1,0 +1,17 @@
+{
+  "_help": "Copy to config.json and fill in. provider is 'openai' (any OpenAI-compatible API) or 'anthropic'. Examples below in _examples.",
+  "provider": "openai",
+  "model": "",
+  "apiKey": "",
+  "baseUrl": "",
+  "jsonMode": true,
+  "_examples": {
+    "OpenAI":            { "provider": "openai",    "baseUrl": "https://api.openai.com/v1" },
+    "Groq":              { "provider": "openai",    "baseUrl": "https://api.groq.com/openai/v1" },
+    "OpenRouter":        { "provider": "openai",    "baseUrl": "https://openrouter.ai/api/v1" },
+    "Gemini":            { "provider": "openai",    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai" },
+    "Ollama (local)":    { "provider": "openai",    "baseUrl": "http://localhost:11434/v1", "apiKey": "" },
+    "Anthropic":         { "provider": "anthropic", "baseUrl": "https://api.anthropic.com" },
+    "Note on jsonMode":  "Set jsonMode to false if your provider rejects response_format; Steer still parses JSON from the reply."
+  }
+}

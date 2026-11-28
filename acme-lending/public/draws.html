@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draws · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div id="banner" class="alert" role="status" hidden></div>
+    <div id="loan-header"></div>
+    <div id="content"><p class="hint">Loading…</p></div>
+  </main>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('loans');
+      let loan;
+      try {
+        loan = await loadLoan();
+      } catch (err) {
+        return loanNotFound(err);
+      }
+      document.title = `Draws · ${loan.id} · Acme Lending`;
+      renderLoanHeader(loan, 'draws');
+
+      const submitted = params.get('submitted');
+      if (submitted) showAlert('banner', 'success', `<strong>Draw ${escapeHtml(submitted)} submitted.</strong> It's pending approval, and the inspector will confirm the visit.`);
+
+      const content = document.getElementById('content');
+      if (loan.program.loanProgram !== 'Fix and flip') {
+        content.innerHTML = '<section class="card"><p class="muted">Draws are only available on fix and flip loans.</p></section>';
+        return;
+      }
+
+      const lines = loan.rehab?.lines || [];
+      const budget = lines.reduce((s, l) => s + toNum(l.amount), 0);
+      const undrawn = Object.values(loan.remaining).reduce((s, v) => s + Math.max(v, 0), 0);
+      const canDraw = loan.status === 'Funded' && undrawn > 0;
+
+      content.innerHTML = `
+        <div class="stats">
+          <div class="stat"><div class="label">Rehab budget</div><div class="value" data-testid="budget-total">${formatUsd(budget)}</div></div>
+          <div class="stat"><div class="label">Drawn or pending</div><div class="value" data-testid="budget-drawn">${formatUsd(budget - undrawn)}</div></div>
+          <div class="stat"><div class="label">Undrawn balance</div><div class="value" data-testid="budget-undrawn">${formatUsd(undrawn)}</div></div>
+        </div>
+        <section class="card">
+          <div class="section-head">
+            <h2>Budget by category</h2>
+            ${canDraw
+              ? `<a class="btn primary" href="/loans/${loan.id}/draws/new/lines" data-testid="new-draw">+ New draw request</a>`
+              : `<span class="hint">${loan.status !== 'Funded' ? 'Draws open once the loan is funded.' : 'The rehab budget is fully drawn.'}</span>`}
+          </div>
+          <div class="table-wrap"><table data-testid="budget-table">
+            <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Drawn or pending</th><th class="num">Remaining</th></tr></thead>
+            <tbody>${lines.map((l) => {
+              const remaining = loan.remaining[l.category] ?? 0;
+              return `<tr data-testid="budget-${escapeHtml(l.category)}"><td>${escapeHtml(l.category)}</td><td class="num">${formatUsd(l.amount)}</td>
+                <td class="num">${formatUsd(toNum(l.amount) - remaining)}</td><td class="num">${formatUsd(remaining)}</td></tr>`;
+            }).join('')}</tbody>
+          </table></div>
+        </section>
+        <section class="card">
+          <h2>Draw history</h2>
+          <div class="table-wrap"><table data-testid="draws-table">
+            <thead><tr><th>Draw</th><th>Submitted</th><th>Line items</th><th class="num">Total</th><th>Inspection</th><th>Status</th></tr></thead>
+            <tbody>${loan.draws.length ? [...loan.draws].reverse().map((d) => `
+              <tr data-testid="draw-${d.id}"><td>${d.id}</td><td>${formatDate(d.submittedAt)}</td>
+                <td style="white-space:normal">${d.lines.map((l) => `${escapeHtml(l.category)} ${formatUsd(l.amount)}`).join(', ')}</td>
+                <td class="num">${formatUsd(d.total)}</td><td>${formatDate(d.inspection?.date)} · ${escapeHtml(d.inspection?.slot || '')}</td>
+                <td>${statusPill(d.status)}</td></tr>`).join('') : '<tr><td colspan="6" class="hint">No draws yet.</td></tr>'}</tbody>
+          </table></div>
+        </section>`;
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

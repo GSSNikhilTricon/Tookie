@@ -1,0 +1,12 @@
+{
+  "name": "steer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Steer proof of concept: org knowledge Q&A plus workflow automation, model-agnostic.",
+  "scripts": {
+    "start": "node server.js",
+    "prove-ai": "node prove-ai.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

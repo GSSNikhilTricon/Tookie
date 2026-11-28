@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New draw request · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div id="loan-header"></div>
+    <div id="stepper"></div>
+    <div id="form-alert" class="alert" role="alert" data-testid="draw-errors" hidden></div>
+
+    <!-- Step 1: line items -->
+    <section class="card" data-step="lines" hidden>
+      <h1>Draw line items</h1>
+      <p class="muted">Choose which budget categories to draw from. Each amount must fit within what's left in that category.</p>
+      <form id="linesForm" data-testid="draw-lines-form">
+        <div id="lineRows" class="rows"></div>
+        <button type="button" class="btn secondary" id="addLine" data-testid="add-draw-line">+ Add line item</button>
+        <p class="total" id="drawTotal" data-testid="draw-total"></p>
+        <div class="actions">
+          <button type="button" class="btn secondary" data-back data-testid="back">Cancel</button>
+          <button type="submit" class="btn primary" data-testid="next">Next</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Step 2: photos and inspection -->
+    <section class="card" data-step="inspection" hidden>
+      <h1>Photos and inspection</h1>
+      <p class="muted">Attach progress photos and book the site inspection. Inspections run on weekdays only.</p>
+      <form id="inspectionForm" data-testid="draw-inspection-form">
+        <div class="grid">
+          <div class="field full">
+            <label for="photos">Progress photos <span class="optional">(optional)</span></label>
+            <input id="photos" name="photos" type="file" accept="image/*" multiple data-testid="draw-photos">
+            <span class="hint" id="photosNote"></span>
+          </div>
+          <div class="field">
+            <label for="inspectionDate">Inspection date</label>
+            <input id="inspectionDate" name="date" type="date" data-testid="inspection-date" required>
+          </div>
+          <div class="field">
+            <label for="inspectionSlot">Inspection time slot</label>
+            <select id="inspectionSlot" name="slot" data-testid="inspection-slot" required></select>
+          </div>
+          <div class="field">
+            <label for="contactName">Site contact name</label>
+            <input id="contactName" name="contactName" data-testid="site-contact-name" required>
+          </div>
+          <div class="field">
+            <label for="contactPhone">Site contact phone <span class="optional">(optional)</span></label>
+            <input id="contactPhone" name="contactPhone" type="tel" data-testid="site-contact-phone">
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn secondary" data-back data-testid="back">Back</button>
+          <button type="submit" class="btn primary" data-testid="next">Next</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Step 3: review -->
+    <section data-step="review" hidden>
+      <div id="drawSummary"></div>
+      <div class="actions">
+        <button type="button" class="btn secondary" data-back data-testid="back">Back</button>
+        <button type="button" class="btn primary" id="submitDraw" data-testid="submit-draw">Submit draw request</button>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('loans');
+      const STEPS = [
+        { key: 'lines', label: 'Line items' },
+        { key: 'inspection', label: 'Photos and inspection' },
+        { key: 'review', label: 'Review and submit' },
+      ];
+      const step = location.pathname.split('/').pop();
+      const stepIndex = STEPS.findIndex((s) => s.key === step);
+
+      let loan;
+      let meta;
+      let draft;
+      try {
+        [loan, meta] = await Promise.all([loadLoan(), api('GET', '/api/meta')]);
+        let id = params.get('draft');
+        if (!id) {
+          draft = await api('POST', `/api/loans/${loan.id}/draw-drafts`);
+          history.replaceState(null, '', `${location.pathname}?draft=${draft.id}`);
+        } else {
+          draft = await api('GET', `/api/draw-drafts/${id}`);
+        }
+      } catch (err) {
+        if (loan) renderLoanHeader(loan, 'draws');
+        showAlert('form-alert', 'error', `${escapeHtml(err.message)} <a href="/loans/${loanIdFromPath()}/draws">Back to draws</a>`);
+        return;
+      }
+
+      document.title = `New draw · ${loan.id} · Acme Lending`;
+      renderLoanHeader(loan, 'draws');
+      renderStepper(STEPS, step);
+      document.querySelector(`[data-step="${step}"]`).hidden = false;
+
+      const urlFor = (key) => `/loans/${loan.id}/draws/new/${key}?draft=${draft.id}`;
+      const remaining = loan.remaining;
+      const undrawn = Object.values(remaining).reduce((s, v) => s + Math.max(v, 0), 0);
+      const categories = Object.keys(remaining).filter((c) => remaining[c] > 0);
+
+      document.querySelectorAll(`[data-step="${step}"] [data-back]`).forEach((b) => b.addEventListener('click', () => {
+        location.href = stepIndex === 0 ? `/loans/${loan.id}/draws` : urlFor(STEPS[stepIndex - 1].key);
+      }));
+
+      const save = async (body, button) => {
+        button.disabled = true;
+        button.textContent = 'Saving…';
+        try {
+          await api('PUT', `/api/draw-drafts/${draft.id}`, body);
+          location.href = urlFor(STEPS[stepIndex + 1].key);
+        } catch (err) {
+          showAlert('form-alert', 'error', escapeHtml(err.message));
+          button.disabled = false;
+          button.textContent = 'Next';
+        }
+      };
+
+      // ----- step 1 -----
+      if (step === 'lines') {
+        const totalEl = document.getElementById('drawTotal');
+        const sum = (rows) => rows.reduce((s, r) => s + toNum(r.amount), 0);
+        const lines = rowList({
+          list: document.getElementById('lineRows'),
+          addButton: document.getElementById('addLine'),
+          min: 1,
+          max: 4,
+          rowHtml: (i, l, canRemove) => `
+            <div class="row-card" data-row data-testid="draw-line-${i + 1}">
+              <div class="row-head"><strong>Line item ${i + 1}</strong>
+                ${canRemove ? `<button type="button" class="link-btn" data-remove="${i}" data-testid="remove-draw-line-${i + 1}">Remove</button>` : ''}</div>
+              <div class="grid">
+                <div class="field"><label for="drawCategory-${i}">Line ${i + 1} category</label>
+                  <select id="drawCategory-${i}" name="category" data-testid="draw-line-${i + 1}-category" required>
+                    ${optionsHtml(categories.map((c) => ({ value: c, label: `${c} (${formatUsd(remaining[c])} left)` })), l.category)}
+                  </select></div>
+                <div class="field"><label for="drawAmount-${i}">Line ${i + 1} amount (USD)</label>
+                  <input id="drawAmount-${i}" name="amount" type="number" min="1" step="1" data-testid="draw-line-${i + 1}-amount" value="${escapeHtml(l.amount)}" required></div>
+              </div>
+            </div>`,
+          read: (row) => ({ category: row.querySelector('[name="category"]').value, amount: row.querySelector('[name="amount"]').value }),
+          onChange: (rows) => {
+            const total = sum(rows);
+            totalEl.textContent = `Draw total: ${formatUsd(total)} of ${formatUsd(undrawn)} undrawn`;
+            totalEl.className = `total ${total > 0 && total <= undrawn ? 'ok' : 'bad'}`;
+          },
+        });
+        lines.set(draft.lines || []);
+
+        const form = document.getElementById('linesForm');
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          hideAlert('form-alert');
+          if (!form.reportValidity()) return;
+          const rows = lines.get();
+          const seen = new Set();
+          for (const r of rows) {
+            if (seen.has(r.category)) return showAlert('form-alert', 'error', `${escapeHtml(r.category)} appears more than once; combine it into one line.`);
+            seen.add(r.category);
+            if (toNum(r.amount) > remaining[r.category]) {
+              return showAlert('form-alert', 'error', `${escapeHtml(r.category)}: ${formatUsd(r.amount)} requested but only ${formatUsd(remaining[r.category])} remains.`);
+            }
+          }
+          save({ lines: rows }, form.querySelector('[type="submit"]'));
+        });
+      }
+
+      // ----- step 2 -----
+      if (step === 'inspection') {
+        const form = document.getElementById('inspectionForm');
+        const ins = draft.inspection || {};
+        document.getElementById('inspectionSlot').innerHTML = optionsHtml(meta.inspectionSlots, ins.slot);
+        form.date.value = ins.date || '';
+        form.contactName.value = ins.contactName || '';
+        form.contactPhone.value = ins.contactPhone || '';
+        if (ins.photos?.length) document.getElementById('photosNote').textContent = `Attached earlier: ${ins.photos.join(', ')}`;
+
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          hideAlert('form-alert');
+          if (!form.reportValidity()) return;
+          const date = form.date.value;
+          const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+          if (day === 0 || day === 6) return showAlert('form-alert', 'error', "Inspections can't be scheduled on weekends. Pick a weekday.");
+          const photos = form.photos.files.length ? [...form.photos.files].map((f) => f.name) : (ins.photos || []);
+          save({ inspection: { date, slot: form.slot.value, contactName: form.contactName.value, contactPhone: form.contactPhone.value, photos } },
+            form.querySelector('[type="submit"]'));
+        });
+      }
+
+      // ----- step 3 -----
+      if (step === 'review') {
+        const ins = draft.inspection || {};
+        const total = (draft.lines || []).reduce((s, l) => s + toNum(l.amount), 0);
+        document.getElementById('drawSummary').innerHTML = `
+          <section class="card" data-testid="review-draw-lines">
+            <div class="section-head"><h2>Line items</h2><a href="${urlFor('lines')}" data-testid="edit-lines">Edit</a></div>
+            <dl class="summary">${(draft.lines || []).map((l) => `<dt>${escapeHtml(l.category)}</dt><dd>${formatUsd(l.amount)}</dd>`).join('')}
+              <dt>Total</dt><dd data-testid="review-draw-total"><strong>${formatUsd(total)}</strong></dd></dl>
+          </section>
+          <section class="card" data-testid="review-draw-inspection">
+            <div class="section-head"><h2>Photos and inspection</h2><a href="${urlFor('inspection')}" data-testid="edit-inspection">Edit</a></div>
+            <dl class="summary">
+              <dt>Inspection</dt><dd>${formatDate(ins.date)} · ${escapeHtml(ins.slot || '—')}</dd>
+              <dt>Site contact</dt><dd>${escapeHtml([ins.contactName, ins.contactPhone].filter(Boolean).join(' · ') || '—')}</dd>
+              <dt>Photos</dt><dd>${escapeHtml((ins.photos || []).join(', ') || 'None')}</dd>
+            </dl>
+          </section>`;
+
+        const submit = document.getElementById('submitDraw');
+        submit.addEventListener('click', async () => {
+          submit.disabled = true;
+          submit.textContent = 'Submitting…';
+          try {
+            const draw = await api('POST', `/api/draw-drafts/${draft.id}/submit`);
+            location.href = `/loans/${loan.id}/draws?submitted=${draw.id}`;
+          } catch (err) {
+            const items = (err.data?.errors || []).map((e) => {
+              const target = STEPS.find((s) => s.key === e.section) || STEPS[0];
+              return `<li>${escapeHtml(e.message)} <a href="${urlFor(target.key)}">Fix in ${target.label}</a></li>`;
+            }).join('');
+            showAlert('form-alert', 'error', `<strong>${escapeHtml(err.message)}</strong>${items ? `<ul>${items}</ul>` : ''}`);
+            submit.disabled = false;
+            submit.textContent = 'Submit draw request';
+          }
+        });
+      }
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

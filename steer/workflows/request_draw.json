@@ -1,0 +1,51 @@
+{
+  "id": "request_draw",
+  "name": "Request a rehab draw",
+  "description": "Requests a rehab draw on a funded fix-and-flip loan: budget line items (category and amount), then a weekday site inspection. Stops before the final submit.",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Maria Lopez)" },
+    {
+      "name": "lines", "type": "list", "required": true, "min": 1, "max": 4,
+      "description": "Draw line items, one per budget category",
+      "fields": [
+        { "name": "category", "type": "choice", "required": true, "options": ["Kitchen", "Bathrooms", "Roofing", "Flooring", "HVAC", "Electrical", "Plumbing", "Exterior", "Other"] },
+        { "name": "amount", "type": "number", "required": true, "description": "Amount in USD, digits only" }
+      ]
+    },
+    { "name": "inspectionDate", "type": "date", "required": true, "description": "Inspection date, YYYY-MM-DD, future weekday" },
+    { "name": "inspectionSlot", "type": "choice", "required": true, "options": ["Morning (9am-12pm)", "Afternoon (12pm-3pm)", "Late afternoon (3pm-6pm)"] },
+    { "name": "contactName", "type": "text", "required": true, "description": "Site contact name" },
+    { "name": "contactPhone", "type": "text", "required": false, "description": "Site contact phone" }
+  ],
+  "example": {
+    "borrower": "Maria Lopez",
+    "lines": [{ "category": "Kitchen", "amount": "12000" }, { "category": "Roofing", "amount": "6000" }],
+    "inspectionDate": "+3wd",
+    "inspectionSlot": "Morning (9am-12pm)",
+    "contactName": "Maria Lopez",
+    "contactPhone": "512-555-0142"
+  },
+  "steps": [
+    { "action": "navigate", "to": "/loans", "label": "Open the loans list" },
+    { "action": "fill", "target": "#search", "value": "{{borrower}}", "label": "Search for {{borrower}}" },
+    { "action": "waitFor", "target": "tbody tr[data-testid^='loan-row-']", "label": "Find {{borrower}}'s loan", "failMessage": "No loan found for {{borrower}}." },
+    { "action": "clickFirst", "target": "tbody tr[data-testid^='loan-row-'] a", "label": "Open the loan", "expect": { "urlMatches": "^/loans/AL-\\d+$" } },
+    { "action": "click", "target": "[data-testid='tab-draws']", "label": "Go to the Draws tab", "expect": { "urlMatches": "/draws$" }, "failMessage": "This loan has no Draws tab; draws are only for fix-and-flip loans." },
+    { "action": "click", "target": "[data-testid='new-draw']", "label": "Start a new draw request", "expect": { "urlMatches": "/draws/new/lines" }, "failMessage": "New draws aren't open on this loan (it must be funded and have budget left)." },
+    {
+      "repeat": "lines",
+      "steps": [
+        { "action": "click", "target": "#addLine", "label": "Add line item {{number}}", "onlyIfIndexAbove": 0 },
+        { "action": "select", "target": "#drawCategory-{{index}}", "value": "{{item.category}}", "label": "Line {{number}} category: {{item.category}}" },
+        { "action": "fill", "target": "#drawAmount-{{index}}", "value": "{{item.amount}}", "label": "Line {{number}} amount: ${{item.amount}}" }
+      ]
+    },
+    { "action": "click", "target": "[data-step='lines'] [data-testid='next']", "label": "Continue to inspection", "expect": { "urlMatches": "/draws/new/inspection" } },
+    { "action": "fill", "target": "#inspectionDate", "value": "{{inspectionDate}}", "label": "Inspection date: {{inspectionDate}}" },
+    { "action": "select", "target": "#inspectionSlot", "value": "{{inspectionSlot}}", "label": "Time slot: {{inspectionSlot}}" },
+    { "action": "fill", "target": "#contactName", "value": "{{contactName}}", "label": "Site contact: {{contactName}}" },
+    { "action": "fill", "target": "#contactPhone", "value": "{{contactPhone}}", "label": "Contact phone", "optional": true },
+    { "action": "click", "target": "[data-step='inspection'] [data-testid='next']", "label": "Continue to review", "expect": { "urlMatches": "/draws/new/review" } },
+    { "action": "click", "target": "#submitDraw", "label": "Submit draw request", "irreversible": true }
+  ]
+}

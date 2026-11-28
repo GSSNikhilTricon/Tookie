@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <h1>Settings</h1>
+    <p class="muted">Demo controls for showing how Steer handles change and slow pages.</p>
+    <div id="form-alert" class="alert" role="status" hidden></div>
+    <section class="card">
+      <h2>Demo controls</h2>
+      <div class="toggle">
+        <input id="renameLoanAmount" type="checkbox" data-testid="toggle-rename">
+        <div>
+          <label for="renameLoanAmount">Simulate a UI change</label>
+          <p>Renames the "Loan amount" field on the Loan terms page to "Requested amount" and changes its ID, so a recorded workflow can no longer find it.</p>
+        </div>
+      </div>
+      <div class="toggle">
+        <input id="slowMode" type="checkbox" data-testid="toggle-slow">
+        <div>
+          <label for="slowMode">Slow mode</label>
+          <p>Adds a 1.5 second delay to every API call, to show Steer waiting for pages to load.</p>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Reset demo data</h2>
+      <p class="muted">Restores the three sample loans and removes everything submitted since.</p>
+      <button type="button" class="btn danger" id="reset" data-testid="reset">Reset demo data</button>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('settings');
+      const settings = await api('GET', '/api/settings');
+      for (const key of ['renameLoanAmount', 'slowMode']) {
+        const box = document.getElementById(key);
+        box.checked = !!settings[key];
+        box.addEventListener('change', async () => {
+          await api('PUT', '/api/settings', { [key]: box.checked });
+          showAlert('form-alert', 'success', 'Saved.');
+        });
+      }
+      document.getElementById('reset').addEventListener('click', async () => {
+        if (!confirm('Reset all demo data?')) return;
+        await api('POST', '/api/reset');
+        location.reload();
+      });
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

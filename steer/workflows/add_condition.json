@@ -1,0 +1,32 @@
+{
+  "id": "add_condition",
+  "name": "Add a condition to a loan",
+  "description": "Finds an existing loan by borrower name and adds an underwriting condition to it (type, assignee, description, due date).",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Priya Shah)" },
+    { "name": "type", "type": "choice", "required": true, "options": ["Appraisal", "Title", "Insurance", "Entity documents", "Bank statements", "Other"], "description": "Condition type" },
+    { "name": "assignedTo", "type": "choice", "required": true, "options": ["Raj Patel", "Emily Chen", "Marcus Reed"], "description": "Who the condition is assigned to" },
+    { "name": "description", "type": "text", "required": true, "description": "What needs to be provided or done" },
+    { "name": "dueDate", "type": "date", "required": true, "description": "Due date, YYYY-MM-DD, must be in the future" }
+  ],
+  "example": {
+    "borrower": "Priya Shah",
+    "type": "Bank statements",
+    "assignedTo": "Emily Chen",
+    "description": "Two most recent months of statements for Northgate Homes Inc",
+    "dueDate": "+7d"
+  },
+  "steps": [
+    { "action": "navigate", "to": "/loans", "label": "Open the loans list" },
+    { "action": "fill", "target": "#search", "value": "{{borrower}}", "label": "Search for {{borrower}}" },
+    { "action": "waitFor", "target": "tbody tr[data-testid^='loan-row-']", "label": "Find {{borrower}}'s loan", "failMessage": "No loan found for {{borrower}}." },
+    { "action": "clickFirst", "target": "tbody tr[data-testid^='loan-row-'] a", "label": "Open the loan", "expect": { "urlMatches": "^/loans/AL-\\d+$" } },
+    { "action": "click", "target": "[data-testid='tab-conditions']", "label": "Go to the Conditions tab", "expect": { "urlMatches": "/conditions$" } },
+    { "action": "click", "target": "[data-testid='add-condition']", "label": "Open the add-condition dialog", "expect": { "visible": "#addDialog[open]" } },
+    { "action": "select", "target": "#conditionType", "value": "{{type}}", "label": "Condition type: {{type}}" },
+    { "action": "select", "target": "#assignedTo", "value": "{{assignedTo}}", "label": "Assign to {{assignedTo}}" },
+    { "action": "fill", "target": "#conditionDescription", "value": "{{description}}", "label": "Description" },
+    { "action": "fill", "target": "#conditionDueDate", "value": "{{dueDate}}", "label": "Due date: {{dueDate}}" },
+    { "action": "click", "target": "[data-testid='save-condition']", "label": "Save condition", "irreversible": true }
+  ]
+}

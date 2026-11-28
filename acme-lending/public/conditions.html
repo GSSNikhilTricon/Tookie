@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conditions · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div id="banner" class="alert" role="status" hidden></div>
+    <div id="loan-header"></div>
+    <section class="card">
+      <div class="section-head">
+        <h2>Conditions</h2>
+        <button type="button" class="btn primary" id="openAdd" data-testid="add-condition">+ Add condition</button>
+      </div>
+      <p class="muted">Each condition needs a document before it can be marked satisfied. When every condition is satisfied, the loan becomes Clear to close.</p>
+      <div class="table-wrap">
+        <table data-testid="conditions-table">
+          <thead>
+            <tr><th>ID</th><th>Type</th><th>Description</th><th>Assigned to</th><th>Due</th><th>Document</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="addDialog" aria-labelledby="addTitle" data-testid="condition-dialog">
+    <form id="addForm" method="dialog">
+      <h2 id="addTitle">Add condition</h2>
+      <div id="dialog-alert" class="alert" role="alert" hidden></div>
+      <div class="grid">
+        <div class="field">
+          <label for="conditionType">Condition type</label>
+          <select id="conditionType" name="type" data-testid="condition-type" required></select>
+        </div>
+        <div class="field">
+          <label for="assignedTo">Assigned to</label>
+          <select id="assignedTo" name="assignedTo" data-testid="condition-assigned-to" required></select>
+        </div>
+        <div class="field full">
+          <label for="conditionDescription">Description</label>
+          <textarea id="conditionDescription" name="description" data-testid="condition-description" required></textarea>
+        </div>
+        <div class="field">
+          <label for="conditionDueDate">Due date</label>
+          <input id="conditionDueDate" name="dueDate" type="date" data-testid="condition-due-date" required>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="cancelAdd" data-testid="cancel-condition">Cancel</button>
+        <button type="submit" class="btn primary" id="saveCondition" data-testid="save-condition">Save condition</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('loans');
+      let loan;
+      let meta;
+      try {
+        [loan, meta] = await Promise.all([loadLoan(), api('GET', '/api/meta')]);
+      } catch (err) {
+        return loanNotFound(err);
+      }
+      document.title = `Conditions · ${loan.id} · Acme Lending`;
+
+      const tbody = document.getElementById('rows');
+      const render = () => {
+        renderLoanHeader(loan, 'conditions');
+        tbody.innerHTML = loan.conditions.length ? loan.conditions.map((c) => {
+          const satisfied = c.status === 'Satisfied';
+          const upload = satisfied ? '' : `
+            <label class="btn secondary small file-label" data-testid="upload-${c.id}">
+              ${c.document ? 'Replace document' : 'Upload document'}
+              <input type="file" data-upload="${c.id}" aria-label="Upload document for ${c.id}">
+            </label>`;
+          const satisfy = satisfied ? '' : `
+            <button type="button" class="btn primary small" data-satisfy="${c.id}" data-testid="satisfy-${c.id}" ${c.document ? '' : 'disabled title="Upload a document first"'}>Mark satisfied</button>`;
+          return `<tr data-testid="condition-${c.id}">
+            <td>${c.id}</td><td>${escapeHtml(c.type)}</td><td style="white-space:normal">${escapeHtml(c.description)}</td>
+            <td>${escapeHtml(c.assignedTo)}</td><td>${formatDate(c.dueDate)}</td>
+            <td>${c.document ? escapeHtml(c.document) : '<span class="hint">None</span>'}</td>
+            <td>${statusPill(c.status)}</td>
+            <td><div class="row-actions">${upload}${satisfy}</div></td>
+          </tr>`;
+        }).join('') : '<tr><td colspan="8" class="hint">No conditions yet.</td></tr>';
+
+        tbody.querySelectorAll('[data-upload]').forEach((input) => {
+          input.addEventListener('change', async () => {
+            if (!input.files[0]) return;
+            await act(input.dataset.upload, 'document', { fileName: input.files[0].name }, `Document uploaded for ${input.dataset.upload}.`);
+          });
+        });
+        tbody.querySelectorAll('[data-satisfy]').forEach((button) => {
+          button.addEventListener('click', () => act(button.dataset.satisfy, 'satisfy', null, `${button.dataset.satisfy} marked satisfied.`));
+        });
+      };
+
+      const act = async (conditionId, action, body, message) => {
+        try {
+          const result = await api('POST', `/api/loans/${loan.id}/conditions/${conditionId}/${action}`, body || {});
+          const before = loan.status;
+          loan = await loadLoan();
+          render();
+          const statusNote = before !== result.loanStatus ? ` Loan status is now <strong>${escapeHtml(result.loanStatus)}</strong>.` : '';
+          showAlert('banner', 'success', `${escapeHtml(message)}${statusNote}`);
+        } catch (err) {
+          showAlert('banner', 'error', escapeHtml(err.message));
+        }
+      };
+
+      // Add-condition dialog
+      const dialog = document.getElementById('addDialog');
+      const form = document.getElementById('addForm');
+      document.getElementById('conditionType').innerHTML = optionsHtml(meta.conditionTypes);
+      document.getElementById('assignedTo').innerHTML = optionsHtml(meta.users.map((u) => ({ value: u.name, label: `${u.name} (${u.role})` })));
+
+      document.getElementById('openAdd').addEventListener('click', () => {
+        form.reset();
+        hideAlert('dialog-alert');
+        dialog.showModal();
+      });
+      document.getElementById('cancelAdd').addEventListener('click', () => dialog.close());
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const body = Object.fromEntries(new FormData(form));
+        const save = document.getElementById('saveCondition');
+        save.disabled = true;
+        try {
+          const result = await api('POST', `/api/loans/${loan.id}/conditions`, body);
+          dialog.close();
+          loan = await loadLoan();
+          render();
+          showAlert('banner', 'success', `Condition ${result.condition.id} (${escapeHtml(result.condition.type)}) added and assigned to ${escapeHtml(result.condition.assignedTo)}.`);
+        } catch (err) {
+          const items = (err.data?.errors || []).map((e) => `<li>${escapeHtml(e.message)}</li>`).join('');
+          showAlert('dialog-alert', 'error', `${escapeHtml(err.message)}${items ? `<ul>${items}</ul>` : ''}`);
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      render();
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

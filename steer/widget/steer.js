@@ -1,0 +1,466 @@
+/* Steer widget: chat panel + workflow runner.
+ *
+ * Add to any page with one tag:
+ *   <script src="http://localhost:4400/steer.js" defer></script>
+ *
+ * The runner executes workflow docs (JSON) step by step. Its progress lives in
+ * sessionStorage, so a step that loads a new page is resumed on that page.
+ * It never performs a step marked "irreversible": it highlights it and waits
+ * for the user to click.
+ */
+(() => {
+  'use strict';
+  if (window.__steerLoaded) return;
+  window.__steerLoaded = true;
+
+  const BASE = new URL(document.currentScript.src).origin;
+  const STEP_DELAY = 450;          // pause between steps so people can follow along
+  const FIND_TIMEOUT = 8000;       // how long to wait for an element or URL
+  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open' };
+
+  // ---------- storage ----------
+  const load = (k, fallback = null) => {
+    try { return JSON.parse(sessionStorage.getItem(k)) ?? fallback; } catch { return fallback; }
+  };
+  const save = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ---------- templates and dates ----------
+  function isoDate(d) { return d.toISOString().slice(0, 10); }
+  // "+7d" = 7 days from today, "+3wd" = 3 weekdays from today (for examples)
+  function resolveRelative(value) {
+    if (typeof value !== 'string') return value;
+    const m = value.match(/^\+(\d+)(d|wd)$/);
+    if (!m) return value;
+    const d = new Date();
+    let n = Number(m[1]);
+    if (m[2] === 'd') { d.setDate(d.getDate() + n); return isoDate(d); }
+    while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) n--; }
+    return isoDate(d);
+  }
+  function resolveParams(params) {
+    const out = {};
+    for (const [k, v] of Object.entries(params || {})) {
+      out[k] = Array.isArray(v) ? v.map((row) => (typeof row === 'object' ? { ...row } : row)) : resolveRelative(v);
+    }
+    return out;
+  }
+  function fillTemplate(text, ctx) {
+    return String(text ?? '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, path) => {
+      const value = path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), ctx);
+      return value == null ? '' : String(value);
+    });
+  }
+
+  // Turns a workflow doc + values into a flat list of concrete steps.
+  function expandSteps(workflow, params) {
+    const out = [];
+    const add = (step, ctx) => {
+      const s = { ...step };
+      for (const key of ['target', 'value', 'to', 'label', 'failMessage']) if (s[key] != null) s[key] = fillTemplate(s[key], ctx);
+      if (s.optional && !String(s.value ?? '').trim()) return; // optional step with no value: skip
+      out.push(s);
+    };
+    for (const step of workflow.steps) {
+      if (step.repeat) {
+        const items = params[step.repeat] || [];
+        items.forEach((item, index) => {
+          for (const sub of step.steps) {
+            if (sub.onlyIfIndexAbove != null && index <= sub.onlyIfIndexAbove) continue;
+            add(sub, { ...params, item, index, number: index + 1 });
+          }
+        });
+      } else {
+        add(step, params);
+      }
+    }
+    return out;
+  }
+
+  // ---------- DOM helpers for the host page ----------
+  const isVisible = (el) => !!el && (el.offsetParent !== null || el.getClientRects().length > 0);
+
+  async function find(selector, timeout = FIND_TIMEOUT) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const el = [...document.querySelectorAll(selector)].find(isVisible);
+      if (el) return el;
+      await sleep(150);
+    }
+    return null;
+  }
+
+  async function waitUntil(check, timeout = FIND_TIMEOUT) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (check()) return true;
+      await sleep(150);
+    }
+    return check();
+  }
+
+  function highlight(el, color = '#1f5eff') {
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const prev = el.style.outline;
+    el.style.outline = `3px solid ${color}`;
+    el.style.outlineOffset = '2px';
+    setTimeout(() => { el.style.outline = prev; }, 1200);
+  }
+
+  function setNativeValue(el, value) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function matchOption(select, wanted) {
+    const w = String(wanted).trim().toLowerCase();
+    const opts = [...select.options].filter((o) => o.value !== '');
+    return opts.find((o) => o.value.toLowerCase() === w)
+      || opts.find((o) => o.text.trim().toLowerCase() === w)
+      || opts.find((o) => o.text.trim().toLowerCase().startsWith(w))
+      || null;
+  }
+
+  // Error boxes the host app shows (Acme Lending uses .alert.error).
+  function visibleAppError() {
+    const el = [...document.querySelectorAll('.alert.error, [role="alert"].error')].find((e) => !e.hidden && isVisible(e));
+    return el ? el.innerText.trim().slice(0, 400) : null;
+  }
+
+  // ---------- runner ----------
+  class StepFailure extends Error {}
+
+  async function perform(step) {
+    switch (step.action) {
+      case 'navigate':
+        location.assign(step.to);
+        await sleep(10000); // page unloads; the next page resumes the run
+        return;
+      case 'waitFor':
+        return;
+      case 'fill': {
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the field for "${step.label}" (${step.target}).`);
+        highlight(el);
+        el.focus();
+        setNativeValue(el, step.value);
+        return;
+      }
+      case 'select': {
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the dropdown for "${step.label}" (${step.target}).`);
+        const option = matchOption(el, step.value);
+        if (!option) {
+          const choices = [...el.options].filter((o) => o.value).map((o) => o.text).join(', ');
+          throw new StepFailure(`"${step.value}" isn't an option here. Options: ${choices}.`);
+        }
+        highlight(el);
+        el.value = option.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+      case 'click':
+      case 'clickFirst': {
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find "${step.label}" (${step.target}).`);
+        if (el.disabled) throw new StepFailure(`"${step.label}" is disabled on this page.`);
+        highlight(el);
+        await sleep(250);
+        el.click();
+        return;
+      }
+      default:
+        throw new StepFailure(`Unknown step action "${step.action}".`);
+    }
+  }
+
+  // Checks that a step did what it should. Runs on the same page, or on the
+  // next page if the step navigated.
+  async function verify(step) {
+    if (step.action === 'navigate') {
+      const ok = await waitUntil(() => location.pathname === new URL(step.to, location.origin).pathname);
+      if (!ok) throw new StepFailure(`Expected to be on ${step.to}, but the page is ${location.pathname}.`);
+    }
+    if (step.action === 'waitFor') {
+      const el = await find(step.target);
+      if (!el) throw new StepFailure(step.failMessage || `"${step.label}" didn't appear (${step.target}).`);
+    }
+    if (step.action === 'fill' || step.action === 'select') {
+      const el = await find(step.target, 2000);
+      const expected = step.action === 'select' ? matchOption(el, step.value)?.value : step.value;
+      if (!el || el.value !== expected) throw new StepFailure(`"${step.label}" didn't keep its value (got "${el ? el.value : 'nothing'}").`);
+    }
+    const ex = step.expect || {};
+    if (ex.urlMatches) {
+      const re = new RegExp(ex.urlMatches);
+      const ok = await waitUntil(() => re.test(location.pathname));
+      if (!ok) throw new StepFailure(step.failMessage || visibleAppError() || `Expected the page to change after "${step.label}", but it stayed on ${location.pathname}.`);
+    }
+    if (ex.visible) {
+      const el = await find(ex.visible);
+      if (!el) throw new StepFailure(step.failMessage || `Expected ${ex.visible} to appear after "${step.label}".`);
+    }
+    await sleep(150);
+    const appError = visibleAppError();
+    if (appError) throw new StepFailure(`The app reported a problem: ${appError}`);
+  }
+
+  function logStep(run, index, status, message) {
+    run.log[index] = { status, message: message || '' };
+  }
+
+  async function runLoop() {
+    let run = load(KEY.run);
+    while (run && run.status === 'running') {
+      if (run.index >= run.steps.length) {
+        run.status = 'done';
+        break;
+      }
+      const step = run.steps[run.index];
+
+      if (step.irreversible) {
+        const el = await find(step.target);
+        if (!el) {
+          run.status = 'failed';
+          logStep(run, run.index, 'failed', `Couldn't find "${step.label}" (${step.target}).`);
+          break;
+        }
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.style.outline = '3px solid #e8a300';
+        el.style.outlineOffset = '3px';
+        run.status = 'awaiting_user';
+        logStep(run, run.index, 'awaiting', `Review the page, then click "${el.innerText.trim() || step.label}" yourself.`);
+        save(KEY.run, run);
+        render();
+        el.addEventListener('click', () => {
+          const r = load(KEY.run);
+          if (!r || r.status !== 'awaiting_user') return;
+          r.status = 'submitted';
+          logStep(r, r.index, 'done', 'Clicked by you.');
+          save(KEY.run, r);
+          render();
+        }, { once: true });
+        return;
+      }
+
+      try {
+        if (run.phase !== 'doing') {
+          run.phase = 'doing';
+          logStep(run, run.index, 'running');
+          save(KEY.run, run);
+          render();
+          await perform(step);
+        }
+        await verify(step);
+        logStep(run, run.index, 'done');
+        run.index += 1;
+        run.phase = 'ready';
+        save(KEY.run, run);
+        render();
+        await sleep(STEP_DELAY);
+      } catch (err) {
+        run.status = 'failed';
+        logStep(run, run.index, 'failed', err instanceof StepFailure ? err.message : `Unexpected error: ${err.message}`);
+        break;
+      }
+      run = load(KEY.run); // the user may have pressed Stop
+    }
+    if (run) save(KEY.run, run);
+    render();
+  }
+
+  function startRun(workflow, params) {
+    const resolved = resolveParams(params);
+    const steps = expandSteps(workflow, resolved);
+    save(KEY.run, { workflowId: workflow.id, name: workflow.name, params: resolved, steps, index: 0, phase: 'ready', status: 'running', log: [], startedAt: Date.now() });
+    render();
+    runLoop();
+  }
+
+  // ---------- backend ----------
+  async function api(path, body) {
+    const res = await fetch(`${BASE}${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.message || `Request failed (${res.status})`), { data, status: res.status });
+    return data;
+  }
+  let workflows = [];
+
+  // ---------- UI (shadow DOM keeps our styles away from the host page) ----------
+  const host = document.createElement('div');
+  host.id = 'steer-host';
+  document.documentElement.appendChild(host);
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `
+    <style>
+      :host { all: initial; }
+      * { box-sizing: border-box; font-family: Inter, "Segoe UI", system-ui, sans-serif; }
+      .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; background: #111827; color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+      .panel { position: fixed; right: 20px; bottom: 76px; z-index: 2147483000; width: 400px; max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px)); background: #fff; color: #1c2430; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
+      .panel[hidden] { display: none; }
+      header { background: #111827; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+      header b { font-size: 15px; }
+      header small { opacity: .7; }
+      .body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; }
+      .msg { padding: 9px 12px; border-radius: 10px; max-width: 92%; line-height: 1.45; white-space: pre-wrap; }
+      .msg.user { background: #1f5eff; color: #fff; align-self: flex-end; }
+      .msg.bot { background: #fff; border: 1px solid #e3e6eb; align-self: flex-start; }
+      .msg.note { background: #fff6e0; color: #6b4a00; align-self: stretch; font-size: 13px; }
+      .sources { margin-top: 8px; border-top: 1px solid #eef0f3; padding-top: 6px; font-size: 12px; color: #5d6878; }
+      .sources q { display: block; margin: 4px 0 0; font-style: italic; }
+      .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; }
+      .card h4 { margin: 0 0 8px; font-size: 14px; }
+      .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: 13px; margin-bottom: 10px; }
+      .kv dt { color: #5d6878; } .kv dd { margin: 0; font-weight: 500; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      button.b { border: 1px solid #dde1e7; background: #fff; border-radius: 8px; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 13px; }
+      button.p { background: #1f5eff; border-color: #1f5eff; color: #fff; }
+      button.d { color: #c62f2f; }
+      .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+      .steps li { display: flex; gap: 8px; align-items: flex-start; }
+      .steps .i { width: 18px; text-align: center; flex: none; }
+      .steps .m { color: #c62f2f; font-size: 12px; margin-top: 2px; }
+      .steps .m.a { color: #8a5a00; }
+      .steps li.pending { color: #98a1ae; }
+      .steps li.running { font-weight: 600; }
+      footer { border-top: 1px solid #e3e6eb; padding: 10px; display: flex; gap: 8px; background: #fff; }
+      footer input { flex: 1; border: 1px solid #dde1e7; border-radius: 8px; padding: 9px 11px; font-size: 14px; }
+      details { font-size: 13px; }
+      summary { cursor: pointer; font-weight: 600; color: #5d6878; }
+      .wf { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eef0f3; }
+      .status { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eef1f5; }
+      .status.done, .status.submitted { background: #e7f6ed; color: #1f8a4c; }
+      .status.failed { background: #fdecec; color: #c62f2f; }
+      .status.awaiting_user { background: #fff6e0; color: #8a5a00; }
+      .status.running { background: #e8eeff; color: #1f5eff; }
+    </style>
+    <button class="fab" id="fab">Steer</button>
+    <section class="panel" id="panel" hidden>
+      <header><div><b>Steer</b><br><small>Ask about our process, or ask me to do something</small></div><button class="b" id="close">✕</button></header>
+      <div class="body" id="body"></div>
+      <footer><input id="input" placeholder="e.g. Add a title condition to Priya Shah's loan…"><button class="b p" id="send">Send</button></footer>
+    </section>`;
+
+  const $ = (id) => root.getElementById(id);
+  const panel = $('panel');
+  $('fab').addEventListener('click', () => { panel.hidden = !panel.hidden; save(KEY.open, !panel.hidden); render(); });
+  $('close').addEventListener('click', () => { panel.hidden = true; save(KEY.open, false); });
+  if (load(KEY.open)) panel.hidden = false;
+
+  // chat: [{role:'user'|'bot'|'note', text, sources?, proposal?}]
+  const chat = () => load(KEY.chat, []);
+  const pushChat = (entry) => { const c = chat(); c.push(entry); save(KEY.chat, c); render(); };
+
+  function previewCard(workflow, params, proposalIndex) {
+    const resolved = resolveParams(params);
+    const rows = workflow.params.map((p) => {
+      let v = resolved[p.name];
+      if (Array.isArray(v)) v = v.map((r) => Object.values(r).filter(Boolean).join(' ')).join('; ');
+      return v ? `<dt>${esc(p.name)}</dt><dd>${esc(v)}</dd>` : '';
+    }).join('');
+    return `<div class="card"><h4>${esc(workflow.name)}</h4><dl class="kv">${rows}</dl>
+      <div class="row"><button class="b p" data-run="${proposalIndex}">Run it</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button></div>
+      <div style="font-size:12px;color:#5d6878;margin-top:6px">I'll stop before the final save or submit so you can check it.</div></div>`;
+  }
+
+  function runCard(run) {
+    const icon = { done: '✓', running: '⟳', failed: '✗', awaiting: '⏸' };
+    const items = run.steps.map((s, i) => {
+      const log = run.log[i];
+      const st = log ? log.status : 'pending';
+      return `<li class="${st}"><span class="i">${icon[st] || '○'}</span><span>${esc(s.label || s.action)}${log && log.message ? `<div class="m ${st === 'awaiting' ? 'a' : ''}">${esc(log.message)}</div>` : ''}</span></li>`;
+    }).join('');
+    const label = { running: 'Running', failed: 'Stopped', awaiting_user: 'Waiting for you', submitted: 'Done', done: 'Done', stopped: 'Cancelled' }[run.status] || run.status;
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h4 style="margin:0">${esc(run.name)}</h4><span class="status ${run.status}">${label}</span></div>
+      <ul class="steps">${items}</ul>
+      <div class="row" style="margin-top:10px">${run.status === 'running' ? '<button class="b d" id="stopRun">Stop</button>' : '<button class="b" id="clearRun">Clear</button>'}</div></div>`;
+  }
+
+  function render() {
+    if (panel.hidden) return;
+    const body = $('body');
+    const run = load(KEY.run);
+    const parts = chat().map((m, i) => {
+      if (m.proposal) {
+        const wf = workflows.find((w) => w.id === m.proposal.workflowId);
+        if (!wf) return '';
+        return (m.text ? `<div class="msg bot">${esc(m.text)}</div>` : '') + (m.proposal.used ? '' : previewCard(wf, m.proposal.params, i));
+      }
+      const sources = m.sources && m.sources.length
+        ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
+      return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
+    });
+    if (run) parts.push(runCard(run));
+    parts.push(`<details ${chat().length ? '' : 'open'}><summary>Test a workflow (no AI needed)</summary>
+      ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
+    </details>`);
+    body.innerHTML = parts.join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  $('body').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.example) {
+      const wf = workflows.find((w) => w.id === t.dataset.example);
+      pushChat({ role: 'bot', text: `Example run of "${wf.name}":`, proposal: { workflowId: wf.id, params: wf.example } });
+    }
+    if (t.dataset.run != null) {
+      const c = chat();
+      const m = c[Number(t.dataset.run)];
+      m.proposal.used = true;
+      save(KEY.chat, c);
+      startRun(workflows.find((w) => w.id === m.proposal.workflowId), m.proposal.params);
+    }
+    if (t.dataset.dismiss != null) {
+      const c = chat();
+      c[Number(t.dataset.dismiss)].proposal.used = true;
+      c.push({ role: 'note', text: 'Cancelled. Nothing was changed.' });
+      save(KEY.chat, c);
+      render();
+    }
+    if (t.id === 'stopRun') {
+      const r = load(KEY.run);
+      if (r) { r.status = 'stopped'; save(KEY.run, r); render(); }
+    }
+    if (t.id === 'clearRun') { sessionStorage.removeItem(KEY.run); render(); }
+  });
+
+  async function send() {
+    const input = $('input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    pushChat({ role: 'user', text });
+    const history = chat().filter((m) => m.role === 'user' || m.role === 'bot').map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '' }));
+    try {
+      const r = await api('/api/chat', { messages: history, page: location.pathname });
+      if (r.answer) pushChat({ role: 'bot', text: r.answer.text, sources: r.answer.sources });
+      if (r.action && r.action.missing.length) pushChat({ role: 'bot', text: r.action.question });
+      else if (r.action) pushChat({ role: 'bot', text: r.action.summary || 'Here is what I will do:', proposal: { workflowId: r.action.workflowId, params: r.action.params } });
+      if (!r.answer && !r.action) pushChat({ role: 'bot', text: r.reply || "I'm not sure how to help with that." });
+    } catch (err) {
+      pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Test a workflow" below.` : `Something went wrong: ${err.message}` });
+    }
+  }
+  $('send').addEventListener('click', send);
+  $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+
+  // ---------- start ----------
+  api('/api/workflows').then((list) => { workflows = list; render(); }).catch(() => {
+    pushChat({ role: 'note', text: `Can't reach the Steer server at ${BASE}.` });
+  });
+  const resume = () => setTimeout(() => {
+    const run = load(KEY.run);
+    if (run && run.status === 'running') { panel.hidden = false; render(); runLoop(); }
+    if (run && run.status === 'awaiting_user') { run.status = 'running'; save(KEY.run, run); runLoop(); }
+  }, 300);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resume); else resume();
+})();

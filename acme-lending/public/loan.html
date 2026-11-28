@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loan · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div id="banner" class="alert" role="status" hidden></div>
+    <div id="loan-header"></div>
+    <div id="content"><p class="hint">Loading…</p></div>
+  </main>
+  <script src="/static/loan-schema.js"></script>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('loans');
+      let loan;
+      try {
+        loan = await loadLoan();
+      } catch (err) {
+        return loanNotFound(err);
+      }
+      document.title = `${loan.id} · Acme Lending`;
+      renderLoanHeader(loan, 'overview');
+      if (params.get('submitted') === '1') {
+        const open = loan.conditions.filter((c) => c.status !== 'Satisfied').length;
+        showAlert('banner', 'success', `<strong>Loan ${loan.id} submitted.</strong> ${open} conditions were added for underwriting; see the Conditions tab.`);
+      }
+
+      const sections = LoanSchema.visibleSteps(loan).filter((s) => s.key !== 'review' && loan[s.key]);
+      document.getElementById('content').innerHTML = sections.map((s) => `
+        <section class="card" data-testid="overview-${s.key}">
+          <h2>${escapeHtml(s.label)}</h2>
+          <dl class="summary">${LoanSchema.summarize(s.key, loan).map((r) => `<dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd>`).join('')}</dl>
+        </section>`).join('') + '<p><a href="/loans">← Back to loans</a></p>';
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

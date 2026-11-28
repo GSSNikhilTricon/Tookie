@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New loan · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div id="stepper"></div>
+    <div id="form-alert" class="alert" role="alert" data-testid="step-errors" hidden></div>
+    <section class="card" id="stepCard" hidden>
+      <h1 id="stepTitle"></h1>
+      <p class="muted" id="stepIntro"></p>
+      <form id="stepForm" novalidate>
+        <div class="grid" id="fields"></div>
+        <div class="actions">
+          <button type="button" class="btn secondary" id="back" data-testid="back">Back</button>
+          <button type="submit" class="btn primary" id="next" data-testid="next">Next</button>
+        </div>
+      </form>
+    </section>
+    <div id="review" hidden>
+      <div id="summary"></div>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="reviewBack" data-testid="back">Back</button>
+        <button type="button" class="btn primary" id="submitLoan" data-testid="submit-loan">Submit loan</button>
+      </div>
+    </div>
+  </main>
+  <script src="/static/loan-schema.js"></script>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      const S = LoanSchema;
+      renderHeader('new');
+      const key = location.pathname.split('/').pop();
+      const pathFor = (k, id) => `/loans/new/${k}?draft=${id}`;
+      const kebab = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+
+      // ----- load or create the draft -----
+      let id = params.get('draft');
+      let draft;
+      try {
+        if (!id) {
+          draft = await api('POST', '/api/drafts');
+          id = draft.id;
+          history.replaceState(null, '', pathFor(key, id));
+        } else {
+          draft = await api('GET', `/api/drafts/${id}`);
+        }
+      } catch (err) {
+        showAlert('form-alert', 'error', `${escapeHtml(err.message)} <a href="/loans/new/program">Start a new loan</a>`);
+        return;
+      }
+
+      const steps = S.visibleSteps(draft);
+      if (!steps.some((s) => s.key === key)) {
+        location.replace(pathFor(steps[0].key, id));
+        return;
+      }
+      renderStepper(steps, key);
+      const index = steps.findIndex((s) => s.key === key);
+      const goBack = () => { location.href = index === 0 ? '/loans' : pathFor(steps[index - 1].key, id); };
+
+      if (key === 'review') return renderReview();
+      return renderForm();
+
+      // =====================================================================
+      function renderForm() {
+        const step = S.stepByKey[key];
+        const fields = S.fieldsOf(step, draft);
+        const sec = JSON.parse(JSON.stringify(draft[key] || {}));
+        // Start repeating groups with their minimum number of rows.
+        for (const f of fields) {
+          if (f.type !== 'rows' || f.count) continue;
+          const list = Array.isArray(sec[f.name]) ? sec[f.name] : [];
+          while (list.length < (f.min || 0)) list.push({});
+          sec[f.name] = list;
+        }
+        const form = document.getElementById('stepForm');
+        const container = document.getElementById('fields');
+        document.title = `${step.label} · New loan · Acme Lending`;
+        document.getElementById('stepTitle').textContent = step.title;
+        document.getElementById('stepIntro').textContent = step.intro || '';
+        document.getElementById('stepCard').hidden = false;
+        form.dataset.testid = `${kebab(key)}-form`;
+
+        const merged = () => ({ ...draft, [key]: sec });
+        const optionsFor = (f) => (typeof f.options === 'function' ? f.options(merged()) : f.options);
+
+        const controlHtml = (f, fid, value, label) => {
+          const testid = kebab(fid);
+          const common = `id="${fid}" name="${fid}" data-testid="${testid}"`;
+          if (f.type === 'select') return `<select ${common}>${optionsHtml(optionsFor(f), value)}</select>`;
+          if (f.type === 'textarea') return `<textarea ${common}>${escapeHtml(value)}</textarea>`;
+          if (f.type === 'readonly') return `<input ${common} value="${escapeHtml(value)}" readonly>`;
+          if (f.type === 'file') return `<input ${common} type="file"><span class="hint" data-file-note="${fid}">${value ? `Attached earlier: ${escapeHtml(value)}` : ''}</span>`;
+          const type = f.type === 'money' ? 'number' : (['email', 'tel', 'date', 'number'].includes(f.type) ? f.type : 'text');
+          const attrs = [f.min != null ? `min="${f.min}"` : '', f.max != null ? `max="${f.max}"` : '', type === 'number' ? 'step="any"' : ''].join(' ');
+          return `<input ${common} type="${type}" ${attrs} value="${escapeHtml(value)}">`;
+        };
+
+        const fieldBlock = (f, fid, value, label) => {
+          const opt = f.required ? '' : ' <span class="optional">(optional)</span>';
+          if (f.type === 'checkbox') {
+            return `<div class="field full" data-wrap="${fid}"><label class="check"><input type="checkbox" id="${fid}" name="${fid}" data-testid="${kebab(fid)}" ${value === 'yes' ? 'checked' : ''}> ${escapeHtml(label)}</label></div>`;
+          }
+          return `<div class="field${f.full || f.type === 'textarea' ? ' full' : ''}" data-wrap="${fid}">
+            <label for="${fid}">${escapeHtml(label)}${opt}</label>${controlHtml(f, fid, value, label)}</div>`;
+        };
+
+        const rowsHtml = (f) => {
+          const rows = sec[f.name] || [];
+          const count = f.count ? f.count(merged()) : rows.length;
+          const canRemove = !f.count && count > (f.min || 0);
+          let html = '';
+          for (let i = 0; i < count; i++) {
+            const row = rows[i] || {};
+            const title = `${f.rowTitle} ${i + 1}`;
+            html += `<div class="row-card" data-row="${f.name}" data-index="${i}" data-testid="${kebab(f.name)}-${i + 1}">
+              <div class="row-head"><strong>${title}</strong>${canRemove ? `<button type="button" class="link-btn" data-remove="${f.name}:${i}" data-testid="remove-${kebab(f.name)}-${i + 1}">Remove</button>` : ''}</div>
+              <div class="grid">${f.fields.map((rf) => fieldBlock(rf, `${f.name}-${i}-${rf.name}`, rf.type === 'readonly' ? rf.value(i) : row[rf.name], `${title} ${rf.label}`)).join('')}</div>
+            </div>`;
+          }
+          if (!count) html = `<p class="hint">None added.</p>`;
+          return html;
+        };
+
+        container.innerHTML = fields.map((f) => {
+          if (f.type === 'computed') return `<p class="total full" data-computed="${f.name}" data-testid="${kebab(f.name)}"></p>`;
+          if (f.type === 'rows') {
+            return `<div class="field full" data-wrap="${f.name}">
+              <div class="rows" data-rows="${f.name}">${rowsHtml(f)}</div>
+              ${f.count ? '' : `<div><button type="button" class="btn secondary" data-add="${f.name}" data-testid="add-${kebab(f.name)}">${escapeHtml(f.addLabel || '+ Add')}</button></div>`}
+            </div>`;
+          }
+          return fieldBlock(f, f.name, sec[f.name], f.label);
+        }).join('');
+
+        // ----- read the DOM back into sec -----
+        const readValue = (f, fid, previous) => {
+          const el = document.getElementById(fid);
+          if (!el) return previous;
+          if (f.type === 'checkbox') return el.checked ? 'yes' : '';
+          if (f.type === 'file') return el.files && el.files[0] ? el.files[0].name : (previous || '');
+          return el.value;
+        };
+        const collect = () => {
+          for (const f of fields) {
+            if (f.type === 'computed' || f.type === 'info') continue;
+            if (f.type === 'rows') {
+              const old = sec[f.name] || [];
+              const count = f.count ? f.count(merged()) : form.querySelectorAll(`[data-row="${f.name}"]`).length;
+              sec[f.name] = Array.from({ length: count }, (_, i) => {
+                const row = {};
+                for (const rf of f.fields) {
+                  row[rf.name] = rf.type === 'readonly' ? rf.value(i) : readValue(rf, `${f.name}-${i}-${rf.name}`, old[i]?.[rf.name]);
+                }
+                return row;
+              });
+              continue;
+            }
+            sec[f.name] = readValue(f, f.name, sec[f.name]);
+          }
+          return sec;
+        };
+
+        // ----- show/hide conditional fields, update live checks -----
+        const refresh = () => {
+          collect();
+          const d = merged();
+          for (const f of fields) {
+            if (f.type === 'computed') {
+              const el = form.querySelector(`[data-computed="${f.name}"]`);
+              el.textContent = f.compute(sec, d);
+              el.className = `total full ${f.tone ? f.tone(sec, d) : ''}`;
+              continue;
+            }
+            const wrap = form.querySelector(`[data-wrap="${f.name}"]`);
+            if (wrap && f.showIf) wrap.hidden = !f.showIf(sec, d);
+            if (f.type === 'rows') {
+              (sec[f.name] || []).forEach((row, i) => {
+                for (const rf of f.fields) {
+                  if (!rf.showIf) continue;
+                  const w = form.querySelector(`[data-wrap="${f.name}-${i}-${rf.name}"]`);
+                  if (w) w.hidden = !rf.showIf(row, d);
+                }
+              });
+            }
+          }
+        };
+
+        form.addEventListener('input', (e) => { e.target.removeAttribute('aria-invalid'); refresh(); });
+        form.addEventListener('change', refresh);
+        form.addEventListener('click', (e) => {
+          const add = e.target.closest('[data-add]');
+          const remove = e.target.closest('[data-remove]');
+          if (!add && !remove) return;
+          collect();
+          if (add) {
+            const f = fields.find((x) => x.name === add.dataset.add);
+            const list = sec[f.name] || [];
+            if (list.length >= f.max) return;
+            sec[f.name] = [...list, {}];
+            form.querySelector(`[data-rows="${f.name}"]`).innerHTML = rowsHtml(f);
+            add.disabled = sec[f.name].length >= f.max;
+          } else {
+            const [name, i] = remove.dataset.remove.split(':');
+            const f = fields.find((x) => x.name === name);
+            sec[name].splice(Number(i), 1);
+            form.querySelector(`[data-rows="${name}"]`).innerHTML = rowsHtml(f);
+            const addBtn = form.querySelector(`[data-add="${name}"]`);
+            if (addBtn) addBtn.disabled = sec[name].length >= f.max;
+          }
+          refresh();
+        });
+        for (const f of fields) {
+          const addBtn = form.querySelector(`[data-add="${f.name}"]`);
+          if (addBtn) addBtn.disabled = (sec[f.name] || []).length >= f.max;
+        }
+        refresh();
+        applySettings();
+
+        document.getElementById('back').addEventListener('click', goBack);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          collect();
+          hideAlert('form-alert');
+          form.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
+          const errors = S.validateStep(key, merged());
+          if (errors.length) {
+            errors.forEach((e) => document.getElementById(e.field)?.setAttribute('aria-invalid', 'true'));
+            showAlert('form-alert', 'error', `<strong>Fix these before continuing:</strong><ul>${errors.map((e) => `<li data-field="${escapeHtml(e.field)}">${escapeHtml(e.message)}</li>`).join('')}</ul>`);
+            return;
+          }
+          const button = document.getElementById('next');
+          button.disabled = true;
+          button.textContent = 'Saving…';
+          try {
+            const updated = await api('PUT', `/api/drafts/${id}`, { [key]: sec });
+            const nextSteps = S.visibleSteps(updated);
+            const i = nextSteps.findIndex((s) => s.key === key);
+            location.href = pathFor(nextSteps[i + 1].key, id);
+          } catch (err) {
+            showAlert('form-alert', 'error', escapeHtml(err.message));
+            button.disabled = false;
+            button.textContent = 'Next';
+          }
+        });
+      }
+
+      // =====================================================================
+      function renderReview() {
+        document.title = 'Review and submit · New loan · Acme Lending';
+        document.getElementById('review').hidden = false;
+        const sections = steps.filter((s) => s.key !== 'review');
+        document.getElementById('summary').innerHTML = `
+          <section class="card"><h1>Review and submit</h1>
+            <p class="muted">${sections.length} sections for a ${escapeHtml(draft.program?.loanProgram || '')} ${escapeHtml((draft.program?.purpose || '').toLowerCase())}. Check everything, then submit. Submitting can't be undone.</p></section>
+          ${sections.map((s) => `
+            <section class="card" data-testid="review-${kebab(s.key)}">
+              <div class="section-head"><h2>${escapeHtml(s.label)}</h2><a href="${pathFor(s.key, id)}" data-testid="edit-${kebab(s.key)}">Edit</a></div>
+              <dl class="summary">${S.summarize(s.key, draft).map((r) => `<dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd>`).join('') || '<dt>—</dt><dd>Nothing entered yet</dd>'}</dl>
+            </section>`).join('')}`;
+
+        const showErrors = (title, errors) => {
+          const items = errors.map((e) => {
+            const s = S.stepByKey[e.section];
+            return `<li data-field="${escapeHtml(e.field)}">${escapeHtml(e.message)} <a href="${pathFor(e.section, id)}">Fix in ${escapeHtml(s ? s.label : e.section)}</a></li>`;
+          }).join('');
+          showAlert('form-alert', 'error', `<strong>${escapeHtml(title)}</strong><ul>${items}</ul>`);
+        };
+
+        const precheck = S.validateAll(draft);
+        if (precheck.length) showErrors('Some sections still need attention:', precheck);
+
+        document.getElementById('reviewBack').addEventListener('click', goBack);
+        const submit = document.getElementById('submitLoan');
+        submit.addEventListener('click', async () => {
+          submit.disabled = true;
+          submit.textContent = 'Submitting…';
+          try {
+            const loan = await api('POST', `/api/drafts/${id}/submit`);
+            location.href = `/loans/${loan.id}?submitted=1`;
+          } catch (err) {
+            showErrors(err.message, err.data?.errors || []);
+            submit.disabled = false;
+            submit.textContent = 'Submit loan';
+          }
+        });
+      }
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loans · Acme Lending</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <main class="container">
+    <div class="page-head">
+      <div>
+        <h1>Loans</h1>
+        <p class="muted">Loan submissions and their status.</p>
+      </div>
+      <a class="btn primary" href="/loans/new/program" data-testid="new-loan">+ New loan</a>
+    </div>
+    <section class="card">
+      <div class="page-head">
+        <label for="search" class="hint">Search by borrower, city or loan ID</label>
+        <input id="search" class="search" type="search" placeholder="Search…" data-testid="search">
+      </div>
+      <div class="table-wrap">
+        <table data-testid="loans-table">
+          <thead>
+            <tr>
+              <th>Loan ID</th>
+              <th>Borrower</th>
+              <th>Property</th>
+              <th>Program</th>
+              <th class="num">Amount</th>
+              <th>Status</th>
+              <th>Submitted</th>
+            </tr>
+          </thead>
+          <tbody id="rows"><tr><td colspan="7" class="hint">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+  <script>
+    (async () => {
+      renderHeader('loans');
+      const tbody = document.getElementById('rows');
+      let loans = [];
+      try {
+        loans = await api('GET', '/api/loans');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7">${escapeHtml(err.message)}</td></tr>`;
+        return;
+      }
+
+      const render = (query) => {
+        const q = query.trim().toLowerCase();
+        const shown = loans.filter((l) =>
+          !q || [l.id, l.borrower.borrowerName, l.property.city, l.property.address].join(' ').toLowerCase().includes(q));
+        tbody.innerHTML = shown.length ? shown.map((l) => `
+          <tr data-testid="loan-row-${l.id}">
+            <td><a href="/loans/${l.id}">${l.id}</a></td>
+            <td>${escapeHtml(l.borrower.borrowerName)}</td>
+            <td>${escapeHtml(`${l.property.address}, ${l.property.city}, ${l.property.state}`)}</td>
+            <td>${escapeHtml(l.program.loanProgram)}</td>
+            <td class="num">${formatUsd(l.terms.loanAmount)}</td>
+            <td>${statusPill(l.status)}</td>
+            <td>${formatDate(l.submittedAt)}</td>
+          </tr>`).join('') : '<tr><td colspan="7" class="hint">No loans match.</td></tr>';
+      };
+
+      render('');
+      document.getElementById('search').addEventListener('input', (e) => render(e.target.value));
+    })();
+  </script>
+  <script src="http://localhost:4400/steer.js" defer></script>
+</body>
+</html>
