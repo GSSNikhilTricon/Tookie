@@ -74,6 +74,8 @@ Person 3 writes them; Person 1's AI and Person 4's runner read them.
 
 - `find` is an item inside `calls` (or `verify.calls`): `{ "find": { "from", "where", "as", "option", "failMessage" }, "label" }`. `where` tries an exact match (case-insensitive) first, then "contains". `option` is the button text when several records match (templated against each record).
 - `verify`: `{ "calls": [...] }`, using the same item format. If any of these fail, the panel says the change was sent but not confirmed.
+- `aggregate` is an item inside `calls`, for dashboards: `{ "aggregate": { "from", "unwind"?, "where"?, "groupBy"?, "metrics": { name: { "op": "count|sum|avg|min|max", "path"?, "where"? } }, "sort"?, "as" } }`. `unwind` flattens a child list (each child gets `parent`). `where` values of "" or "All" are ignored. `groupBy` is a path, or `{ "on": "{{param}}", "paths": { "Label": "path" } }` so the user picks the breakdown. Output: a list of `{ group, ...metrics }` at `as`, the overall totals at `<as>Total`, and the chosen label at `<as>By`. All math runs in code, never in the model.
+- `show.tiles`: `[{ "label", "path"|"template", "format"? }]` stat tiles above the table or card. A table column with `"bar": true` draws a bar sized to the largest value. See `pipeline_dashboard.json` and `conditions_dashboard.json`.
 - `show`: `title`, `link` (the "Open in Acme" link) and either:
   - `table` (path to a list) with `columns: [{ label, path | template, pill, format }]`, optional `filter` (empty or "All" is ignored) and `empty`;
   - `card` (path to a record) with `fields: [{ label, path | template, pill, format, from: "root" }]`.

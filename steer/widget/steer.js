@@ -512,6 +512,43 @@
     return list.filter((r) => conds.every(([p, v]) => norm(getPath(r, p)).includes(norm(v))));
   }
 
+  // Aggregation for dashboards: group a list and compute count/sum/avg/min/max,
+  // all in code (the model never does arithmetic). Spec:
+  // { from, unwind?, where?, groupBy?, metrics: { name: { op, path?, where? } }, sort?, as }
+  const num = (v) => { const n = Number(String(v ?? '').replace(/[$,]/g, '')); return isNaN(n) ? 0 : n; };
+  const keep = (rows, where) => {
+    const conds = Object.entries(where || {}).filter(([, v]) => norm(v) !== '' && norm(v) !== 'all');
+    return rows.filter((r) => conds.every(([p, v]) => [].concat(v).some((x) => norm(getPath(r, p)) === norm(x))));
+  };
+  function aggregate(spec, ctx) {
+    let rows = getPath(ctx, spec.from);
+    if (!Array.isArray(rows)) throw new CallFailure(`Expected a list at "${spec.from}".`);
+    if (spec.unwind) rows = rows.flatMap((p) => (getPath(p, spec.unwind) || []).map((c) => ({ ...c, parent: p })));
+    rows = keep(rows, fillDeep(spec.where || {}, ctx));
+    const calc = (list) => Object.fromEntries(Object.entries(spec.metrics || { count: { op: 'count' } }).map(([name, m]) => {
+      const sub = keep(list, fillDeep(m.where || {}, ctx));
+      const vals = sub.map((r) => num(getPath(r, m.path)));
+      const v = m.op === 'sum' ? vals.reduce((a, b) => a + b, 0)
+        : m.op === 'avg' ? (vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0)
+        : m.op === 'min' ? (vals.length ? Math.min(...vals) : 0)
+        : m.op === 'max' ? (vals.length ? Math.max(...vals) : 0)
+        : sub.length;
+      return [name, v];
+    }));
+    const total = calc(rows);
+    if (!spec.groupBy) return total;
+    // groupBy is a path, or { on: "{{param}}", paths: { Label: path } } so the user can pick the breakdown
+    const g = spec.groupBy;
+    if (typeof g === 'object') ctx[spec.as + 'By'] = Object.keys(g.paths).find((k) => norm(k) === norm(fillTemplate(g.on, ctx))) || Object.keys(g.paths)[0];
+    const by = typeof g === 'string' ? fillTemplate(g, ctx) : (g.paths[Object.keys(g.paths).find((k) => norm(k) === norm(fillTemplate(g.on, ctx)))] || Object.values(g.paths)[0]);
+    const groups = new Map();
+    for (const r of rows) { const k = String(getPath(r, by) ?? '—') || '—'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    const sortKey = spec.sort || Object.keys(spec.metrics || { count: 1 })[0];
+    const out = [...groups].map(([group, list]) => ({ group, ...calc(list) })).sort((a, b) => b[sortKey] - a[sortKey]);
+    out.total = total;
+    return out;
+  }
+
   class CallFailure extends Error {}
   class ChoiceNeeded extends Error {}
 
@@ -530,11 +567,15 @@
 
   async function runItems(items, ctx, live) {
     for (const item of items || []) {
-      const entry = { label: fillTemplate(item.label || (item.find ? `Find ${item.find.as}` : `${item.method} ${item.path}`), ctx), status: 'running' };
+      const entry = { label: fillTemplate(item.label || (item.aggregate ? `Summarize ${item.aggregate.as}` : item.find ? `Find ${item.find.as}` : `${item.method} ${item.path}`), ctx), status: 'running' };
       live.log.push(entry);
       renderSoon();
       try {
-        if (item.find) {
+        if (item.aggregate) {
+          const res = aggregate(item.aggregate, ctx);
+          ctx[item.aggregate.as] = res;
+          if (Array.isArray(res)) ctx[item.aggregate.as + 'Total'] = res.total;
+        } else if (item.find) {
           const f = item.find;
           const list = getPath(ctx, f.from);
           if (!Array.isArray(list)) throw new CallFailure(`Expected a list at "${f.from}".`);
@@ -579,6 +620,7 @@
     const show = wf.show || {};
     const title = fillTemplate(show.title || wf.name, ctx).replace(/^All /, '').trim().replace(/^./, (c) => c.toUpperCase());
     const link = show.link ? fillTemplate(show.link, ctx) : '';
+    const tiles = (show.tiles || []).map((t) => ({ label: fillTemplate(t.label, ctx), value: formatValue(t.template ? fillTemplate(t.template, ctx) : getPath(ctx, t.path), t.format) || '0' }));
     if (show.table) {
       let rows = getPath(ctx, show.table);
       if (!Array.isArray(rows)) rows = [];
@@ -586,9 +628,10 @@
       rows = rows.filter((r) => filter.every(([p, v]) => norm(getPath(r, p)) === norm(v)));
       const columns = (show.columns || []).map((c) => (typeof c === 'string' ? { label: c, path: c } : c));
       return {
-        type: 'table', title, link,
+        type: 'table', title, link, tiles,
         empty: fillTemplate(show.empty || 'Nothing to show.', ctx).replace(/\s+/g, ' '),
-        columns: columns.map((c) => ({ label: c.label, pill: !!c.pill })),
+        columns: columns.map((c) => ({ label: fillTemplate(c.label, ctx), pill: !!c.pill, bar: c.bar ? Math.max(1, ...rows.map((r) => num(getPath(r, c.path)))) : 0 })),
+        raw: rows.map((r) => columns.map((c) => (c.bar ? num(getPath(r, c.path)) : 0))),
         rows: rows.map((r) => columns.map((c) => formatValue(c.template ? fillTemplate(c.template, r) : getPath(r, c.path), c.format))),
       };
     }
@@ -602,7 +645,7 @@
         }).filter((fd) => fd.value !== ''),
       };
     }
-    return { type: 'card', title, link, fields: [] };
+    return { type: 'card', title, link, tiles, fields: [] };
   }
 
   const renderSoon = () => render();
@@ -772,6 +815,12 @@
       table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
       table.t th { text-align: left; background: #f3f5f8; color: #5d6878; font-weight: 600; padding: 6px 8px; white-space: nowrap; }
       table.t td { padding: 6px 8px; border-top: 1px solid #eef0f3; vertical-align: top; }
+      .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 10px; }
+      .tile { border: 1px solid #e3e7ee; border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
+      .tile .tv { font-size: 17px; font-weight: 700; } .tile .tl { font-size: 11px; color: #5d6878; margin-top: 2px; }
+      .bar { position: relative; min-width: 90px; height: 18px; background: #eef1f5; border-radius: 4px; overflow: hidden; }
+      .bar span { position: absolute; inset: 0 auto 0 0; background: #c9d8f5; }
+      .bar em { position: relative; font-style: normal; font-size: 12px; padding-left: 6px; line-height: 18px; }
       .more { font-size: 12px; color: #5d6878; margin-top: 6px; }
       .pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #eef1f5; color: #3b4552; white-space: nowrap; }
       .pill.open, .pill.submitted, .pill.pending, .pill.under-review { background: #fff6e0; color: #8a5a00; }
@@ -988,17 +1037,23 @@
   const pill = (v) => `<span class="pill ${esc(norm(v).replace(/\s+/g, '-'))}">${esc(v)}</span>`;
   function resultCard(r) {
     const link = r.link ? `<a class="lnk" href="${esc(r.link)}">Open in Acme ↗</a>` : '';
-    let content = '';
+    let content = r.tiles && r.tiles.length ? `<div class="tiles">${r.tiles.map((t) => `<div class="tile"><div class="tv">${esc(t.value)}</div><div class="tl">${esc(t.label)}</div></div>`).join('')}</div>` : '';
+    const cell = (row, ri, v, i) => {
+      const c = r.columns[i];
+      if (c.pill && v) return pill(v);
+      if (c.bar) return `<div class="bar"><span style="width:${Math.round((r.raw[ri][i] / c.bar) * 100)}%"></span><em>${esc(v)}</em></div>`;
+      return esc(v);
+    };
     if (r.type === 'table') {
-      if (!r.rows.length) content = `<div class="mini">${esc(r.empty)}</div>`;
+      if (!r.rows.length) content += `<div class="mini">${esc(r.empty)}</div>`;
       else {
         const head = r.columns.map((c) => `<th>${esc(c.label)}</th>`).join('');
-        const body = r.rows.slice(0, MAX_ROWS).map((row) => `<tr>${row.map((v, i) => `<td>${r.columns[i].pill && v ? pill(v) : esc(v)}</td>`).join('')}</tr>`).join('');
-        content = `<div class="tw"><table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+        const body = r.rows.slice(0, MAX_ROWS).map((row, ri) => `<tr>${row.map((v, i) => `<td>${cell(row, ri, v, i)}</td>`).join('')}</tr>`).join('');
+        content += `<div class="tw"><table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
           <div class="more">${r.rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${r.rows.length}. ` : `${r.rows.length} ${r.rows.length === 1 ? 'row' : 'rows'}.`}</div>`;
       }
     } else {
-      content = `<dl class="kv" style="margin:0">${r.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${f.pill ? pill(f.value) : esc(f.value)}</dd>`).join('')}</dl>`;
+      if (r.fields.length) content += `<dl class="kv" style="margin:0">${r.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${f.pill ? pill(f.value) : esc(f.value)}</dd>`).join('')}</dl>`;
     }
     return `<div class="card result"><div class="top"><h4>${esc(r.title)}</h4>${link}</div>${content}</div>`;
   }

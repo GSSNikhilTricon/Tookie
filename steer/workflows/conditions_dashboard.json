@@ -1,0 +1,40 @@
+{
+  "id": "conditions_dashboard",
+  "kind": "read",
+  "name": "Conditions workload dashboard",
+  "description": "Summarizes underwriting conditions across all loans: how many are open or satisfied, broken down by assignee, condition type or loan. Use for workload, 'who has the most open conditions', or bottleneck questions.",
+  "params": [
+    { "name": "by", "type": "choice", "required": false, "options": ["Assignee", "Type", "Loan"], "description": "How to break down conditions; default Assignee" },
+    { "name": "assignedTo", "type": "choice", "required": false, "options": ["All", "Raj Patel", "Emily Chen", "Marcus Reed"], "description": "Only this person's conditions; default All" }
+  ],
+  "example": { "by": "Assignee", "assignedTo": "All" },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
+    { "aggregate": {
+        "from": "loans",
+        "unwind": "conditions",
+        "where": { "assignedTo": "{{assignedTo}}" },
+        "groupBy": { "on": "{{by}}", "paths": { "Assignee": "assignedTo", "Type": "type", "Loan": "parent.id" } },
+        "metrics": { "open": { "op": "count", "where": { "status": "Open" } }, "satisfied": { "op": "count", "where": { "status": "Satisfied" } }, "total": { "op": "count" } },
+        "sort": "open",
+        "as": "groups"
+      }, "label": "Group conditions" }
+  ],
+  "show": {
+    "title": "Conditions by {{groupsBy}}",
+    "tiles": [
+      { "label": "Open", "path": "groupsTotal.open" },
+      { "label": "Satisfied", "path": "groupsTotal.satisfied" },
+      { "label": "All conditions", "path": "groupsTotal.total" }
+    ],
+    "table": "groups",
+    "columns": [
+      { "label": "{{groupsBy}}", "path": "group" },
+      { "label": "Open", "path": "open", "bar": true },
+      { "label": "Satisfied", "path": "satisfied" },
+      { "label": "Total", "path": "total" }
+    ],
+    "empty": "No conditions match.",
+    "link": "/loans"
+  }
+}

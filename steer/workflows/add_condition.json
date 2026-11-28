@@ -2,6 +2,7 @@
   "id": "add_condition",
   "name": "Add a condition to a loan",
   "description": "Finds an existing loan by borrower name and adds an underwriting condition to it (type, assignee, description, due date).",
+  "kind": "write",
   "params": [
     { "name": "borrower", "type": "text", "required": true, "description": "Borrower name, used to find the loan (e.g. Priya Shah)" },
     { "name": "type", "type": "choice", "required": true, "options": ["Appraisal", "Title", "Insurance", "Entity documents", "Bank statements", "Other"], "description": "Condition type" },
@@ -16,7 +17,6 @@
     "description": "Two most recent months of statements for Northgate Homes Inc",
     "dueDate": "+7d"
   },
-  "kind": "write",
   "calls": [
     { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
     { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan", "option": "{{id}} · {{borrower.borrowerName}} ({{program.loanProgram}})", "failMessage": "No loan found for {{borrower}}." }, "label": "Find {{borrower}}'s loan" },

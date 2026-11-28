@@ -1,0 +1,41 @@
+{
+  "id": "pipeline_dashboard",
+  "kind": "read",
+  "name": "Pipeline dashboard",
+  "description": "Summarizes the whole loan pipeline: number of loans and total and average loan amount, broken down by status, program, state or purpose. Optional filter by program or status. Use for portfolio, pipeline, volume or 'how many loans' questions.",
+  "params": [
+    { "name": "by", "type": "choice", "required": false, "options": ["Status", "Program", "State", "Purpose"], "description": "How to break down the pipeline; default Status" },
+    { "name": "program", "type": "choice", "required": false, "options": ["All", "Fix and flip", "Bridge", "Rental (DSCR)", "Ground-up construction"], "description": "Only loans in this program; default All" },
+    { "name": "status", "type": "choice", "required": false, "options": ["All", "Submitted", "Under review", "Approved", "Clear to close", "Funded"], "description": "Only loans in this status; default All" }
+  ],
+  "example": { "by": "Program", "program": "All", "status": "All" },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans", "label": "Look up loans" },
+    { "aggregate": {
+        "from": "loans",
+        "where": { "program.loanProgram": "{{program}}", "status": "{{status}}" },
+        "groupBy": { "on": "{{by}}", "paths": { "Status": "status", "Program": "program.loanProgram", "State": "property.state", "Purpose": "program.purpose" } },
+        "metrics": { "loans": { "op": "count" }, "amount": { "op": "sum", "path": "terms.loanAmount" }, "avg": { "op": "avg", "path": "terms.loanAmount" }, "funded": { "op": "count", "where": { "status": "Funded" } } },
+        "sort": "amount",
+        "as": "groups"
+      }, "label": "Group loans" }
+  ],
+  "show": {
+    "title": "Pipeline by {{groupsBy}}",
+    "tiles": [
+      { "label": "Loans", "path": "groupsTotal.loans" },
+      { "label": "Total amount", "path": "groupsTotal.amount", "format": "money" },
+      { "label": "Average loan", "path": "groupsTotal.avg", "format": "money" },
+      { "label": "Funded", "path": "groupsTotal.funded" }
+    ],
+    "table": "groups",
+    "columns": [
+      { "label": "{{groupsBy}}", "path": "group" },
+      { "label": "Loans", "path": "loans", "bar": true },
+      { "label": "Amount", "path": "amount", "format": "money", "bar": true },
+      { "label": "Average", "path": "avg", "format": "money" }
+    ],
+    "empty": "No loans match those filters.",
+    "link": "/loans"
+  }
+}
