@@ -58,7 +58,7 @@
     const out = [];
     const add = (step, ctx) => {
       const s = { ...step };
-      for (const key of ['target', 'value', 'to', 'label', 'failMessage']) if (s[key] != null) s[key] = fillTemplate(s[key], ctx);
+      for (const key of ['target', 'value', 'to', 'label', 'failMessage', 'fileName']) if (s[key] != null) s[key] = fillTemplate(s[key], ctx);
       if (s.optional && !String(s.value ?? '').trim()) return; // optional step with no value: skip
       out.push(s);
     };
@@ -165,6 +165,28 @@
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return;
       }
+      case 'check': {
+        // value "false" unticks; anything else ticks
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the checkbox for "${step.label}" (${step.target}).`);
+        const want = String(step.value ?? 'true').toLowerCase() !== 'false';
+        highlight(el);
+        if (el.checked !== want) el.click();
+        return;
+      }
+      case 'upload': {
+        // Attaches a small placeholder file so file inputs can be tested without real documents.
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find the file field for "${step.label}" (${step.target}).`);
+        const name = step.fileName || 'document.pdf';
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([`Placeholder for ${name}, attached by Steer.`], name, { type: name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' }));
+        highlight(el.closest('label') || el);
+        el.files = transfer.files;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
       case 'click':
       case 'clickFirst': {
         const el = await find(step.target);
@@ -195,6 +217,11 @@
       const el = await find(step.target, 2000);
       const expected = step.action === 'select' ? matchOption(el, step.value)?.value : step.value;
       if (!el || el.value !== expected) throw new StepFailure(`"${step.label}" didn't keep its value (got "${el ? el.value : 'nothing'}").`);
+    }
+    if (step.action === 'check') {
+      const el = await find(step.target, 2000);
+      const want = String(step.value ?? 'true').toLowerCase() !== 'false';
+      if (!el || el.checked !== want) throw new StepFailure(`"${step.label}" didn't stay ${want ? 'ticked' : 'unticked'}.`);
     }
     const ex = step.expect || {};
     if (ex.urlMatches) {
@@ -237,6 +264,14 @@
         run.status = 'awaiting_user';
         logStep(run, run.index, 'awaiting', `Review the page, then click "${el.innerText.trim() || step.label}" yourself.`);
         save(KEY.run, run);
+        // Never cover the button the person has to click: collapse the panel if it overlaps.
+        await sleep(400);
+        const a = el.getBoundingClientRect();
+        const b = panel.getBoundingClientRect();
+        if (!panel.hidden && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          panel.hidden = true;
+          save(KEY.open, false);
+        }
         render();
         el.addEventListener('click', () => {
           const r = load(KEY.run);
@@ -297,6 +332,18 @@
   host.id = 'steer-host';
   document.documentElement.appendChild(host);
   const root = host.attachShadow({ mode: 'open' });
+
+  // A modal <dialog> sits in the browser's top layer and makes the rest of the
+  // page inert, which would leave the panel visible but unclickable. While a
+  // modal is open, live inside it; move back out when it closes.
+  function placeHost() {
+    const modal = [...document.querySelectorAll('dialog[open]')].reverse().find((d) => {
+      try { return d.matches(':modal'); } catch { return false; }
+    });
+    const target = modal || document.documentElement;
+    if (host.parentNode !== target) target.appendChild(host);
+  }
+  new MutationObserver(placeHost).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   root.innerHTML = `
     <style>
       :host { all: initial; }
@@ -312,6 +359,11 @@
       .msg.user { background: #1f5eff; color: #fff; align-self: flex-end; }
       .msg.bot { background: #fff; border: 1px solid #e3e6eb; align-self: flex-start; }
       .msg.note { background: #fff6e0; color: #6b4a00; align-self: stretch; font-size: 13px; }
+      .typing { display: flex; gap: 4px; padding: 12px 14px; }
+      .typing span { width: 7px; height: 7px; border-radius: 50%; background: #98a1ae; animation: steer-dot 1s infinite ease-in-out; }
+      .typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+      @keyframes steer-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+      button:disabled, input:disabled { opacity: .6; cursor: progress; }
       .sources { margin-top: 8px; border-top: 1px solid #eef0f3; padding-top: 6px; font-size: 12px; color: #5d6878; }
       .sources q { display: block; margin: 4px 0 0; font-style: italic; }
       .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; }
@@ -384,6 +436,8 @@
   }
 
   function render() {
+    const current = load(KEY.run);
+    $('fab').textContent = current && current.status === 'awaiting_user' ? 'Steer · your turn' : current && current.status === 'running' ? 'Steer · working…' : 'Steer';
     if (panel.hidden) return;
     const body = $('body');
     const run = load(KEY.run);
@@ -397,6 +451,7 @@
         ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
     });
+    if (thinking) parts.push('<div class="msg bot typing" aria-label="Steer is thinking"><span></span><span></span><span></span></div>');
     if (run) parts.push(runCard(run));
     parts.push(`<details ${chat().length ? '' : 'open'}><summary>Test a workflow (no AI needed)</summary>
       ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
@@ -433,12 +488,22 @@
     if (t.id === 'clearRun') { sessionStorage.removeItem(KEY.run); render(); }
   });
 
+  let thinking = false;
+  function setThinking(on) {
+    thinking = on;
+    $('send').disabled = on;
+    $('input').disabled = on;
+    render();
+    if (!on) $('input').focus();
+  }
+
   async function send() {
     const input = $('input');
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || thinking) return;
     input.value = '';
     pushChat({ role: 'user', text });
+    setThinking(true);
     const history = chat().filter((m) => m.role === 'user' || m.role === 'bot').map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '' }));
     try {
       const r = await api('/api/chat', { messages: history, page: location.pathname });
@@ -448,6 +513,8 @@
       if (!r.answer && !r.action) pushChat({ role: 'bot', text: r.reply || "I'm not sure how to help with that." });
     } catch (err) {
       pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Test a workflow" below.` : `Something went wrong: ${err.message}` });
+    } finally {
+      setThinking(false);
     }
   }
   $('send').addEventListener('click', send);
