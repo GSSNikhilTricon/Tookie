@@ -175,6 +175,37 @@
         el.click();
         return;
       }
+      case 'check': {
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find "${step.label}" (${step.target}).`);
+        highlight(el);
+        const wanted = step.value === false || step.value === 'no' || step.value === 'false' ? false : true;
+        if (el.checked !== wanted) {
+          el.checked = wanted;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.dispatchEvent(new Event('click', { bubbles: true }));
+        }
+        return;
+      }
+      case 'upload': {
+        const el = await find(step.target);
+        if (!el) throw new StepFailure(step.failMessage || `Couldn't find upload input "${step.label}" (${step.target}).`);
+        highlight(el);
+        const fileName = step.value || 'document.pdf';
+        try {
+          const file = new File(['placeholder'], fileName, { type: 'application/pdf' });
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          el.files = dt.files;
+        } catch {
+          Object.defineProperty(el, 'files', { value: [{ name: fileName }], configurable: true });
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(300);
+        return;
+      }
       default:
         throw new StepFailure(`Unknown step action "${step.action}".`);
     }
@@ -195,6 +226,11 @@
       const el = await find(step.target, 2000);
       const expected = step.action === 'select' ? matchOption(el, step.value)?.value : step.value;
       if (!el || el.value !== expected) throw new StepFailure(`"${step.label}" didn't keep its value (got "${el ? el.value : 'nothing'}").`);
+    }
+    if (step.action === 'check') {
+      const el = await find(step.target, 2000);
+      const wanted = step.value === false || step.value === 'no' || step.value === 'false' ? false : true;
+      if (!el || el.checked !== wanted) throw new StepFailure(`"${step.label}" was not checked.`);
     }
     const ex = step.expect || {};
     if (ex.urlMatches) {
@@ -275,6 +311,144 @@
     render();
   }
 
+  // ---------- chat-mode runner ----------
+  function getPathValue(obj, path) {
+    if (!obj || !path) return undefined;
+    return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  }
+
+  function interpolate(template, ctx) {
+    if (typeof template === 'string') {
+      return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, path) => {
+        const v = getPathValue(ctx, path);
+        return v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+      });
+    }
+    if (Array.isArray(template)) return template.map((item) => interpolate(item, ctx));
+    if (template && typeof template === 'object') {
+      const out = {};
+      for (const [k, v] of Object.entries(template)) {
+        if (typeof v === 'string' && v.startsWith('{{') && v.endsWith('}}')) {
+          const key = v.slice(2, -2).trim();
+          out[k] = getPathValue(ctx, key) ?? interpolate(v, ctx);
+        } else {
+          out[k] = interpolate(v, ctx);
+        }
+      }
+      return out;
+    }
+    return template;
+  }
+
+  async function runApiWorkflow(workflow, params) {
+    const ctx = { ...resolveParams(params) };
+    const hostOrigin = location.origin;
+    const fetchHost = async (method, path, body) => {
+      const res = await fetch(`${hostOrigin}${path}`, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || `API ${method} ${path} failed (${res.status})`);
+      return data;
+    };
+
+    const doFind = (findRule) => {
+      const list = getPathValue(ctx, findRule.from) || [];
+      const match = list.find((item) => {
+        for (const [k, expectedPattern] of Object.entries(findRule.where || {})) {
+          const expected = interpolate(expectedPattern, ctx).trim().toLowerCase();
+          const actual = String(getPathValue(item, k) || '').trim().toLowerCase();
+          if (!actual.includes(expected) && !expected.includes(actual)) return false;
+        }
+        return true;
+      });
+      if (!match) throw new Error(`No loan found matching "${interpolate(Object.values(findRule.where || {})[0] || '', ctx)}".`);
+      ctx[findRule.as] = match;
+    };
+
+    if (workflow.find) doFind(workflow.find);
+
+    for (const call of workflow.calls || []) {
+      if (call.find) {
+        doFind(call.find);
+        continue;
+      }
+      if (call.onlyIf && !interpolate(call.onlyIf, ctx).trim()) continue;
+      const url = interpolate(call.path, ctx);
+      const body = call.body ? interpolate(call.body, ctx) : undefined;
+      const res = await fetchHost(call.method || 'GET', url, body);
+      if (call.as) ctx[call.as] = res;
+    }
+
+    if (workflow.verify) {
+      const verifyUrl = interpolate(workflow.verify.path, ctx);
+      const res = await fetchHost(workflow.verify.method || 'GET', verifyUrl);
+      if (workflow.verify.as) ctx[workflow.verify.as] = res;
+    }
+
+    return renderApiResult(workflow, ctx, params);
+  }
+
+  function renderApiResult(workflow, ctx, params) {
+    const show = workflow.show || {};
+    const title = show.title ? interpolate(show.title, ctx) : workflow.name;
+    let content = '';
+
+    if (show.card) {
+      const cardObj = getPathValue(ctx, show.card);
+      if (cardObj) {
+        const rows = (show.fields || []).map((f) => {
+          let val = interpolate(f.value, ctx);
+          if (f.pill) val = `<span class="status ${['Paid', 'Satisfied', 'Approved', 'Clear to close', 'Funded'].includes(val) ? 'done' : 'running'}">${esc(val)}</span>`;
+          return `<dt>${esc(f.label)}</dt><dd>${val}</dd>`;
+        }).join('');
+        content = `<dl class="kv">${rows}</dl>`;
+      }
+    } else if (show.table) {
+      let rawData = getPathValue(ctx, show.table);
+      let list = [];
+      if (rawData && typeof rawData === 'object' && !Array.isArray(rawData)) {
+        list = Object.entries(rawData).map(([category, amount]) => ({ category, amount }));
+      } else if (Array.isArray(rawData)) {
+        list = rawData;
+      }
+      if (show.filter) {
+        list = list.filter((item) => {
+          for (const [k, v] of Object.entries(show.filter)) {
+            if (String(item[k]).toLowerCase() !== String(v).toLowerCase()) return false;
+          }
+          return true;
+        });
+      }
+      if (!list.length) {
+        content = `<div style="color:#5d6878;font-size:13px">${esc(show.emptyMessage || 'No records found.')}</div>`;
+      } else {
+        const cols = show.columns || [];
+        const ths = cols.map((c) => `<th>${esc(c.label)}</th>`).join('');
+        const trs = list.slice(0, 10).map((row) => {
+          const tds = cols.map((c) => {
+            let val = getPathValue(row, c.key) ?? '';
+            if (c.money) val = (typeof val === 'number' || !isNaN(Number(val))) && String(val).trim() !== '' ? `$${Math.round(Number(val)).toLocaleString('en-US')}` : val;
+            if (c.pill) val = `<span class="status ${['Paid', 'Satisfied', 'Approved', 'Clear to close', 'Funded'].includes(val) ? 'done' : 'running'}">${esc(val)}</span>`;
+            else val = esc(val);
+            return `<td>${val}</td>`;
+          }).join('');
+          return `<tr>${tds}</tr>`;
+        }).join('');
+        const countNote = list.length > 10 ? `<div style="font-size:11px;color:#5d6878;margin-top:4px">Showing 10 of ${list.length} records</div>` : '';
+        content = `<table class="wf-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>${countNote}`;
+      }
+    }
+
+    const showPageBtn = workflow.steps && workflow.steps.length
+      ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid #eef0f3"><button class="b" data-show-page="${esc(workflow.id)}" data-proposal-params='${esc(JSON.stringify(params))}'>Show me on the page</button></div>`
+      : '';
+
+    return `<div class="card result-card"><h4>${esc(title)}</h4>${content}${showPageBtn}</div>`;
+  }
+
   function startRun(workflow, params) {
     const resolved = resolveParams(params);
     const steps = expandSteps(workflow, resolved);
@@ -339,6 +513,10 @@
       .status.failed { background: #fdecec; color: #c62f2f; }
       .status.awaiting_user { background: #fff6e0; color: #8a5a00; }
       .status.running { background: #e8eeff; color: #1f5eff; }
+      .wf-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; background: #fff; }
+      .wf-table th, .wf-table td { border: 1px solid #e3e6eb; padding: 6px 8px; text-align: left; }
+      .wf-table th { background: #f0f3f8; font-weight: 600; color: #374151; }
+      .result-card { background: #fff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 12px; }
     </style>
     <button class="fab" id="fab">Steer</button>
     <section class="panel" id="panel" hidden>
@@ -364,9 +542,14 @@
       if (Array.isArray(v)) v = v.map((r) => Object.values(r).filter(Boolean).join(' ')).join('; ');
       return v ? `<dt>${esc(p.name)}</dt><dd>${esc(v)}</dd>` : '';
     }).join('');
+    const isChatMode = workflow.calls && workflow.calls.length;
+    const btnLabel = isChatMode ? (workflow.kind === 'read' ? 'Fetch data' : 'Confirm & Run') : 'Run it';
+    const note = isChatMode
+      ? (workflow.kind === 'read' ? 'Fetches directly from Acme Lending API.' : 'Executes via Acme Lending API and verifies result.')
+      : "I'll stop before the final save or submit so you can check it.";
     return `<div class="card"><h4>${esc(workflow.name)}</h4><dl class="kv">${rows}</dl>
-      <div class="row"><button class="b p" data-run="${proposalIndex}">Run it</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button></div>
-      <div style="font-size:12px;color:#5d6878;margin-top:6px">I'll stop before the final save or submit so you can check it.</div></div>`;
+      <div class="row"><button class="b p" data-run="${proposalIndex}">${btnLabel}</button><button class="b" data-dismiss="${proposalIndex}">Cancel</button></div>
+      <div style="font-size:12px;color:#5d6878;margin-top:6px">${note}</div></div>`;
   }
 
   function runCard(run) {
@@ -388,6 +571,9 @@
     const body = $('body');
     const run = load(KEY.run);
     const parts = chat().map((m, i) => {
+      if (m.html) {
+        return `<div class="msg ${m.role}">${m.text ? `<div>${esc(m.text)}</div>` : ''}${m.html}</div>`;
+      }
       if (m.proposal) {
         const wf = workflows.find((w) => w.id === m.proposal.workflowId);
         if (!wf) return '';
@@ -408,16 +594,36 @@
   $('body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.dataset.showPage != null) {
+      const wf = workflows.find((w) => w.id === t.dataset.showPage);
+      const p = JSON.parse(t.dataset.proposalParams || '{}');
+      if (wf) startRun(wf, p);
+      return;
+    }
     if (t.dataset.example) {
       const wf = workflows.find((w) => w.id === t.dataset.example);
       pushChat({ role: 'bot', text: `Example run of "${wf.name}":`, proposal: { workflowId: wf.id, params: wf.example } });
+      return;
     }
     if (t.dataset.run != null) {
       const c = chat();
       const m = c[Number(t.dataset.run)];
       m.proposal.used = true;
       save(KEY.chat, c);
-      startRun(workflows.find((w) => w.id === m.proposal.workflowId), m.proposal.params);
+      const wf = workflows.find((w) => w.id === m.proposal.workflowId);
+      if (wf && wf.calls && wf.calls.length) {
+        pushChat({ role: 'bot', text: wf.kind === 'read' ? 'Fetching data…' : 'Running via API…' });
+        runApiWorkflow(wf, m.proposal.params)
+          .then((html) => {
+            pushChat({ role: 'bot', html });
+          })
+          .catch((err) => {
+            pushChat({ role: 'note', text: `Failed: ${err.message}` });
+          });
+      } else if (wf) {
+        startRun(wf, m.proposal.params);
+      }
+      return;
     }
     if (t.dataset.dismiss != null) {
       const c = chat();
@@ -425,12 +631,14 @@
       c.push({ role: 'note', text: 'Cancelled. Nothing was changed.' });
       save(KEY.chat, c);
       render();
+      return;
     }
     if (t.id === 'stopRun') {
       const r = load(KEY.run);
       if (r) { r.status = 'stopped'; save(KEY.run, r); render(); }
+      return;
     }
-    if (t.id === 'clearRun') { sessionStorage.removeItem(KEY.run); render(); }
+    if (t.id === 'clearRun') { sessionStorage.removeItem(KEY.run); render(); return; }
   });
 
   async function send() {
@@ -443,8 +651,24 @@
     try {
       const r = await api('/api/chat', { messages: history, page: location.pathname });
       if (r.answer) pushChat({ role: 'bot', text: r.answer.text, sources: r.answer.sources });
-      if (r.action && r.action.missing.length) pushChat({ role: 'bot', text: r.action.question });
-      else if (r.action) pushChat({ role: 'bot', text: r.action.summary || 'Here is what I will do:', proposal: { workflowId: r.action.workflowId, params: r.action.params } });
+      if (r.action && r.action.missing && r.action.missing.length) pushChat({ role: 'bot', text: r.action.question });
+      else if (r.action) {
+        if (r.action.kind === 'read') {
+          const wf = workflows.find((w) => w.id === r.action.workflowId);
+          if (wf && wf.calls && wf.calls.length) {
+            pushChat({ role: 'bot', text: r.action.summary || 'Fetching data from Acme Lending…' });
+            runApiWorkflow(wf, r.action.params)
+              .then((html) => {
+                pushChat({ role: 'bot', html });
+              })
+              .catch((err) => {
+                pushChat({ role: 'note', text: `Failed: ${err.message}` });
+              });
+            return;
+          }
+        }
+        pushChat({ role: 'bot', text: r.action.summary || 'Here is what I will do:', proposal: { workflowId: r.action.workflowId, params: r.action.params } });
+      }
       if (!r.answer && !r.action) pushChat({ role: 'bot', text: r.reply || "I'm not sure how to help with that." });
     } catch (err) {
       pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Test a workflow" below.` : `Something went wrong: ${err.message}` });

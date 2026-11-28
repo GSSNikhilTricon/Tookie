@@ -1,0 +1,25 @@
+{
+  "id": "get_rehab_budget",
+  "name": "Get remaining rehab budget",
+  "description": "Queries the remaining rehab budget breakdown by category on a funded fix-and-flip loan.",
+  "kind": "read",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name (e.g. Maria Lopez)" }
+  ],
+  "example": {
+    "borrower": "Maria Lopez"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" },
+    { "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" } },
+    { "method": "GET", "path": "/api/loans/{{loan.id}}", "as": "loanDetails" }
+  ],
+  "show": {
+    "title": "Remaining Rehab Budget for {{loan.borrower.borrowerName}} ({{loan.id}})",
+    "table": "loanDetails.remaining",
+    "columns": [
+      { "key": "category", "label": "Budget Category" },
+      { "key": "amount", "label": "Remaining Amount", "money": true }
+    ]
+  }
+}

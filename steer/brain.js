@@ -42,6 +42,7 @@ function catalog(workflows) {
   return workflows.map((w) => ({
     id: w.id,
     name: w.name,
+    kind: w.kind || 'write',
     description: w.description,
     params: w.params.map((p) => ({
       name: p.name, type: p.type, required: p.required, description: p.description,
@@ -65,7 +66,8 @@ Reply with only this JSON object:
 {"intent": "question" | "action" | "question_and_action" | "none", "workflow_id": "<id, or empty string>", "params": {<name>: <value>}, "reply": "<one short sentence>"}
 
 Rules:
-- "action" whenever the user asks you to do something one of the workflows covers, even if details are missing. Missing details are fine: leave them out of params and the app will ask for them. Never turn a request to do something into a question.
+- "action" whenever the user asks you to do something or fetch live data that one of the workflows covers (both write actions like adding conditions or requesting draws, and read actions like getting loan summaries, open conditions, rehab budget, or draw history), even if details are missing. Never turn a request to do something into a question.
+- When a request could be a read or a general question (e.g. "What conditions are open on Priya's loan?"), prefer the read workflow, since live data beats documents.
 - "question" for questions about policy, process, people or history. "question_and_action" when they ask both.
 - params: include only values the user stated or clearly implied anywhere in the conversation. Never invent or guess values; leave unknown ones out.
 - choice params: use the exact option text. dates: YYYY-MM-DD, resolved against today. numbers: digits only (12k -> 12000).
@@ -198,11 +200,12 @@ export async function chatTurn(history) {
       const { params, missing, problems } = checkParams(wf, r.params);
       out.action = {
         workflowId: wf.id,
+        kind: wf.kind || 'write',
         params,
         missing: missing.map((p) => p.name),
         problems,
         question: missing.length || problems.length ? missingQuestion(wf, missing, problems) : '',
-        summary: `Here's what I'll do. Check the details, then run it.`,
+        summary: wf.kind === 'read' ? `Fetching ${wf.name.toLowerCase()}...` : `Here's what I'll do. Check the details, then run it.`,
       };
       if (!missing.length && problems.length) out.action.missing = ['(fix values)'];
     }

@@ -1,0 +1,30 @@
+{
+  "id": "get_loan_summary",
+  "name": "Get loan summary",
+  "description": "Fetches current loan status, loan program, purpose, borrower info, property address, and loan terms from the API.",
+  "kind": "read",
+  "params": [
+    { "name": "borrower", "type": "text", "required": true, "description": "Borrower name (e.g. Maria Lopez, Priya Shah, James Carter)" }
+  ],
+  "example": {
+    "borrower": "Priya Shah"
+  },
+  "calls": [
+    { "method": "GET", "path": "/api/loans", "as": "loans" }
+  ],
+  "find": { "from": "loans", "where": { "borrower.borrowerName": "{{borrower}}" }, "as": "loan" },
+  "show": {
+    "card": "loan",
+    "title": "Loan Summary: {{loan.id}} ({{loan.borrower.borrowerName}})",
+    "fields": [
+      { "label": "Loan ID", "value": "{{loan.id}}" },
+      { "label": "Borrower", "value": "{{loan.borrower.borrowerName}}" },
+      { "label": "Program", "value": "{{loan.program.loanProgram}} ({{loan.program.purpose}})" },
+      { "label": "Status", "value": "{{loan.status}}", "pill": true },
+      { "label": "Property", "value": "{{loan.property.address}}, {{loan.property.city}} {{loan.property.state}} {{loan.property.zip}}" },
+      { "label": "Loan Amount", "value": "${{loan.terms.loanAmount}}" },
+      { "label": "Term", "value": "{{loan.terms.termMonths}} months ({{loan.terms.rateType}})" },
+      { "label": "Target Closing", "value": "{{loan.terms.targetClosingDate}}" }
+    ]
+  }
+}

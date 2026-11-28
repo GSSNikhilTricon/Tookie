@@ -27,6 +27,44 @@ const wf = Object.fromEntries(loadWorkflows().map((w) => [w.id, w]));
   const r = checkParams(wf.request_draw, { borrower: 'Maria Lopez', lines: [{ category: 'kitchen', amount: '12k' }, { category: 'Roofing', amount: '$6,000' }], inspectionDate: day(4), inspectionSlot: 'morning', contactName: 'Maria' });
   check('list items normalized (12k -> 12000, $6,000 -> 6000)', r.missing.length === 0 && r.params.lines[0].amount === '12000' && r.params.lines[1].amount === '6000' && r.params.inspectionSlot === 'Morning (9am-12pm)', JSON.stringify(r.params.lines));
 }
+{
+  const r = checkParams(wf.new_bridge_loan, {
+    borrower: 'Sarah Jenkins', email: 'sarah@example.com', creditScore: '720', citizenship: 'us citizen',
+    address: '1542 Maple St', city: 'Dallas', state: 'tx', zip: '75201', propertyType: 'single family',
+    purchasePrice: '400k', asIsValue: '$400,000', loanAmount: '300k', term: '12', rateType: 'fixed',
+    interestOnly: 'yes', closingDate: day(30), exitStrategy: 'sell the property', exitDate: day(300),
+    exitValue: '450k', exitPlan: 'Cosmetic updates and sell'
+  });
+  check('new_bridge_loan: params normalized and validated in code', r.missing.length === 0 && r.params.purchasePrice === '400000' && r.params.loanAmount === '300000' && r.params.state === 'TX' && r.params.rateType === 'Fixed', JSON.stringify(r.params));
+}
+{
+  const r = checkParams(wf.new_bridge_loan, { borrower: 'Sarah Jenkins' });
+  check('new_bridge_loan: incomplete request lists missing fields', r.missing.length >= 15 && r.missing.some((p) => p.name === 'loanAmount') && r.missing.some((p) => p.name === 'exitStrategy'), `missing: ${r.missing.length}`);
+}
+{
+  const r = checkParams(wf.clear_condition, { borrower: 'James Carter', conditionId: 'C-2', documentName: 'insurance.pdf' });
+  check('clear_condition: params extracted and checked in code', r.missing.length === 0 && r.params.borrower === 'James Carter' && r.params.conditionId === 'C-2', JSON.stringify(r.params));
+}
+{
+  const r = checkParams(wf.clear_condition, { borrower: 'James Carter' });
+  check('clear_condition: missing conditionId is caught', r.missing.length === 1 && r.missing[0].name === 'conditionId', JSON.stringify(r.missing.map((p) => p.name)));
+}
+{
+  const r = checkParams(wf.get_loan_summary, { borrower: 'Priya Shah' });
+  check('get_loan_summary: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Priya Shah');
+}
+{
+  const r = checkParams(wf.get_open_conditions, { borrower: 'James Carter' });
+  check('get_open_conditions: borrower param checked', r.missing.length === 0 && r.params.borrower === 'James Carter');
+}
+{
+  const r = checkParams(wf.get_rehab_budget, { borrower: 'Maria Lopez' });
+  check('get_rehab_budget: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Maria Lopez');
+}
+{
+  const r = checkParams(wf.get_draw_history, { borrower: 'Maria Lopez' });
+  check('get_draw_history: borrower param checked', r.missing.length === 0 && r.params.borrower === 'Maria Lopez');
+}
 
 // ---------- Part B: the model ----------
 const cfg = loadConfig();
@@ -81,6 +119,36 @@ const cases = [
     name: 'Unsupported action -> no workflow proposed',
     history: say('Delete loan AL-1002.'),
     expect: (r) => !r.action,
+  },
+  {
+    name: 'New Bridge loan complete request -> new_bridge_loan workflow with all values',
+    history: say(`Apply for a new bridge loan for Sarah Jenkins, email sarah@example.com, credit score 720, US citizen, property 1542 Maple St Dallas TX 75201, single family, purchase price 400k, as-is value 400k, loan amount 300k, 12 months fixed, interest-only, closing in 30 days (${day(30)}), exiting via sell the property in 10 months (${day(300)}) at 450k, plan cosmetic updates.`),
+    expect: (r) => r.action?.workflowId === 'new_bridge_loan' && r.action.missing.length === 0 && r.action.params.purchasePrice === '400000' && r.action.params.state === 'TX',
+  },
+  {
+    name: 'New Bridge loan incomplete request -> asks for missing details',
+    history: say('Start a new bridge loan application for Sarah Jenkins.'),
+    expect: (r) => r.action?.workflowId === 'new_bridge_loan' && r.action.missing.includes('purchasePrice') && r.action.missing.includes('loanAmount') && !!r.action.question,
+  },
+  {
+    name: 'Clear condition complete request -> clear_condition workflow',
+    history: say("Clear condition C-2 on James Carter's loan with landlord-insurance.pdf."),
+    expect: (r) => r.action?.workflowId === 'clear_condition' && r.action.missing.length === 0 && /james/i.test(r.action.params.borrower) && /c-2/i.test(r.action.params.conditionId),
+  },
+  {
+    name: 'Clear condition incomplete request -> asks which condition',
+    history: say("Clear a condition on James Carter's loan."),
+    expect: (r) => r.action?.workflowId === 'clear_condition' && r.action.missing.includes('conditionId') && !!r.action.question,
+  },
+  {
+    name: 'Chat mode read -> get_open_conditions workflow with kind: read',
+    history: say("Show Priya Shah's open conditions"),
+    expect: (r) => r.action?.workflowId === 'get_open_conditions' && r.action.kind === 'read' && /priya/i.test(r.action.params.borrower),
+  },
+  {
+    name: 'Chat mode read -> get_rehab_budget workflow with kind: read',
+    history: say("How much rehab budget is left on Maria Lopez's loan?"),
+    expect: (r) => r.action?.workflowId === 'get_rehab_budget' && r.action.kind === 'read' && /maria/i.test(r.action.params.borrower),
   },
 ];
 
