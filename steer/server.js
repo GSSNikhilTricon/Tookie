@@ -43,6 +43,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', ...cors });
       return res.end(fs.readFileSync(path.join(here, 'widget', 'steer.js')));
     }
+    if (url.pathname === '/tookie-icon.png') {
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', ...cors });
+      return res.end(fs.readFileSync(path.join(here, '..', 'tookie-icon.png')));
+    }
     if (url.pathname === '/api/status') {
       const cfg = loadConfig();
       return sendJson(res, 200, { ai: isConfigured(cfg), provider: cfg.provider || null, model: cfg.model || null, workflows: loadWorkflows().length, documents: loadKnowledge().length });

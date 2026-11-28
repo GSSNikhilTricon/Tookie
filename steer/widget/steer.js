@@ -16,7 +16,7 @@
   const BASE = new URL(document.currentScript.src).origin;
   const STEP_DELAY = 450;          // pause between steps so people can follow along
   const FIND_TIMEOUT = 8000;       // how long to wait for an element or URL
-  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide' };
+  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide', pos: 'steer.pos', size: 'steer.size' };
 
   // ---------- storage ----------
   const load = (k, fallback = null) => {
@@ -668,10 +668,15 @@
     <style>
       :host { all: initial; }
       * { box-sizing: border-box; font-family: Inter, "Segoe UI", system-ui, sans-serif; }
-      .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; background: #111827; color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+      .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; width: 56px; height: 56px; padding: 0; background: #fff; border: 2px solid #111827; border-radius: 50%; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; overflow: visible; }
+      .fab img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+      .fab-badge { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; background: #1f5eff; }
+      .fab-badge.await { background: #d97706; }
+      .fab-badge[hidden] { display: none; }
       .panel { position: fixed; right: 20px; bottom: 76px; z-index: 2147483000; width: 400px; max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px)); background: #fff; color: #1c2430; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
       .panel[hidden] { display: none; }
-      header { background: #111827; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+      header { background: #111827; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: grab; user-select: none; touch-action: none; }
+      header.dragging { cursor: grabbing; }
       header b { font-size: 15px; }
       header small { opacity: .7; }
       .body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; }
@@ -683,7 +688,7 @@
       .typing span { width: 7px; height: 7px; border-radius: 50%; background: #98a1ae; animation: steer-dot 1s infinite ease-in-out; }
       .typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
       @keyframes steer-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-      button:disabled, input:disabled { opacity: .6; cursor: progress; }
+      button:disabled, input:disabled, textarea:disabled { opacity: .6; cursor: progress; }
       .sources { margin-top: 8px; border-top: 1px solid #eef0f3; padding-top: 6px; font-size: 12px; color: #5d6878; }
       .sources q { display: block; margin: 4px 0 0; font-style: italic; }
       .card { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 12px; }
@@ -701,8 +706,12 @@
       .steps .m.a { color: #8a5a00; }
       .steps li.pending { color: #98a1ae; }
       .steps li.running { font-weight: 600; }
-      footer { border-top: 1px solid #e3e6eb; padding: 10px; display: flex; gap: 8px; background: #fff; }
-      footer input { flex: 1; border: 1px solid #dde1e7; border-radius: 8px; padding: 9px 11px; font-size: 14px; }
+      footer { border-top: 1px solid #e3e6eb; padding: 10px; display: flex; align-items: flex-end; gap: 8px; background: #fff; }
+      footer textarea { flex: 1; min-width: 0; border: 1px solid #dde1e7; border-radius: 8px; padding: 9px 11px; font-size: 14px; font-family: inherit; line-height: 1.35; resize: none; overflow-y: hidden; min-height: 38px; max-height: 140px; box-sizing: border-box; }
+      footer textarea::placeholder { font-size: 13px; color: #8a94a6; }
+      #mic { flex: none; padding: 7px 10px; font-size: 15px; line-height: 1; }
+      #mic.listening { background: #fdecec; border-color: #c62f2f; color: #c62f2f; animation: steer-pulse 1.2s infinite; }
+      @keyframes steer-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(198,47,47,.35); } 50% { box-shadow: 0 0 0 6px rgba(198,47,47,0); } }
       details { font-size: 13px; }
       summary { cursor: pointer; font-weight: 600; color: #5d6878; }
       .wf { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eef0f3; }
@@ -711,9 +720,20 @@
       .status.failed { background: #fdecec; color: #c62f2f; }
       .status.awaiting_user { background: #fff6e0; color: #8a5a00; }
       .status.running { background: #e8eeff; color: #1f5eff; }
-      .panel.wide { width: min(980px, calc(100vw - 40px)); height: calc(100vh - 110px); }
-      header .hbtns { display: flex; gap: 6px; }
+      .panel.wide { left: 0 !important; top: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; max-width: 100vw !important; height: 100vh !important; border-radius: 0; }
+      .resizer { position: absolute; z-index: 5; touch-action: none; }
+      .resizer.n { top: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+      .resizer.s { bottom: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+      .resizer.e { top: 8px; bottom: 8px; right: 0; width: 6px; cursor: ew-resize; }
+      .resizer.w { top: 8px; bottom: 8px; left: 0; width: 6px; cursor: ew-resize; }
+      .resizer.nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+      .resizer.ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+      .resizer.sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+      .resizer.se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+      .panel.wide .resizer { display: none; }
+      header .hbtns { display: flex; gap: 6px; align-items: center; }
       header .b { background: transparent; color: #fff; border-color: #374151; }
+      header .b.active { background: #1f5eff; border-color: #1f5eff; }
       .result { align-self: stretch; }
       .result .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
       .result h4 { margin: 0; }
@@ -730,21 +750,164 @@
       .mini { font-size: 12px; color: #5d6878; }
       .mini.err { color: #c62f2f; font-size: 13px; }
     </style>
-    <button class="fab" id="fab">Steer</button>
+    <button class="fab" id="fab" title="Open Tookie" aria-label="Open Tookie"><img src="${BASE}/tookie-icon.png" alt="Tookie"><span class="fab-badge" id="fabBadge" hidden></span></button>
     <section class="panel" id="panel" hidden>
-      <header><div><b>Steer</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><button class="b" id="wide" title="Bigger view">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
+      <div class="resizer n" data-dir="n"></div><div class="resizer s" data-dir="s"></div>
+      <div class="resizer e" data-dir="e"></div><div class="resizer w" data-dir="w"></div>
+      <div class="resizer nw" data-dir="nw"></div><div class="resizer ne" data-dir="ne"></div>
+      <div class="resizer sw" data-dir="sw"></div><div class="resizer se" data-dir="se"></div>
+      <header><div><b>Tookie</b><br><small>Ask about our process, or ask me to do something</small></div><div class="hbtns"><button class="b" id="wfBtn" title="Test workflows">Workflows</button><button class="b" id="wide" title="Maximize">⤢</button><button class="b" id="close" title="Close">✕</button></div></header>
       <div class="body" id="body"></div>
-      <footer><input id="input" placeholder="e.g. Add a title condition to Priya Shah's loan…"><button class="b p" id="send">Send</button></footer>
+      <footer><textarea id="input" rows="1" placeholder="Ask a question or request a task…"></textarea><button class="b" id="mic" title="Speak your message" aria-label="Speak your message">🎤</button><button class="b p" id="send">Send</button></footer>
     </section>`;
 
   const $ = (id) => root.getElementById(id);
   const panel = $('panel');
-  $('fab').addEventListener('click', () => { panel.hidden = !panel.hidden; save(KEY.open, !panel.hidden); render(); });
+  const header = panel.querySelector('header');
+  const clampPos = (left, top) => ({
+    left: Math.min(Math.max(8, left), Math.max(8, window.innerWidth - panel.offsetWidth - 8)),
+    top: Math.min(Math.max(8, top), Math.max(8, window.innerHeight - panel.offsetHeight - 8)),
+  });
+  const applyPos = (pos) => {
+    if (!pos) {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.right = '';
+      panel.style.bottom = '';
+      return;
+    }
+    const { left, top } = panel.hidden ? pos : clampPos(pos.left, pos.top);
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+  };
+  const savedPos = () => load(KEY.pos);
+  const savedSize = () => load(KEY.size);
+  const applySize = (size) => {
+    if (!size) {
+      panel.style.width = '';
+      panel.style.height = '';
+      return;
+    }
+    panel.style.width = `${Math.min(Math.max(320, size.width), window.innerWidth - 16)}px`;
+    panel.style.height = `${Math.min(Math.max(300, size.height), window.innerHeight - 16)}px`;
+  };
+  $('fab').addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    save(KEY.open, !panel.hidden);
+    if (!panel.hidden) {
+      if (savedSize()) applySize(savedSize());
+      if (savedPos()) applyPos(savedPos());
+    }
+    render();
+  });
   $('close').addEventListener('click', () => { panel.hidden = true; save(KEY.open, false); });
-  if (load(KEY.open)) panel.hidden = false;
-  const setWide = (on) => { panel.classList.toggle('wide', on); $('wide').textContent = on ? '⤡' : '⤢'; $('wide').title = on ? 'Smaller view' : 'Bigger view'; save(KEY.wide, on); };
+  if (load(KEY.open)) { panel.hidden = false; applySize(savedSize()); applyPos(savedPos()); }
+  const setWide = (on) => {
+    panel.classList.toggle('wide', on);
+    $('wide').textContent = on ? '⤡' : '⤢';
+    $('wide').title = on ? 'Restore size' : 'Maximize';
+    save(KEY.wide, on);
+    if (!on && !panel.hidden) {
+      applySize(savedSize());
+      applyPos(savedPos());
+    }
+  };
   $('wide').addEventListener('click', () => setWide(!panel.classList.contains('wide')));
   setWide(!!load(KEY.wide));
+  let showWorkflows = false;
+  $('wfBtn').addEventListener('click', () => {
+    showWorkflows = !showWorkflows;
+    $('wfBtn').classList.toggle('active', showWorkflows);
+    render();
+  });
+
+  let drag = null;
+  header.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button') || panel.classList.contains('wide')) return;
+    const rect = panel.getBoundingClientRect();
+    drag = { startX: e.clientX, startY: e.clientY, origLeft: rect.left, origTop: rect.top };
+    header.classList.add('dragging');
+    header.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  header.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    applyPos({ left: drag.origLeft + (e.clientX - drag.startX), top: drag.origTop + (e.clientY - drag.startY) });
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    header.classList.remove('dragging');
+    const rect = panel.getBoundingClientRect();
+    save(KEY.pos, { left: Math.round(rect.left), top: Math.round(rect.top) });
+  };
+  header.addEventListener('pointerup', endDrag);
+  header.addEventListener('pointercancel', endDrag);
+  header.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button') || panel.classList.contains('wide')) return;
+    sessionStorage.removeItem(KEY.pos);
+    sessionStorage.removeItem(KEY.size);
+    applySize(null);
+    applyPos(null);
+  });
+
+  let resize = null;
+  panel.querySelectorAll('.resizer').forEach((handle) => {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || panel.classList.contains('wide')) return;
+      const rect = panel.getBoundingClientRect();
+      resize = { dir: handle.dataset.dir, startX: e.clientX, startY: e.clientY, rect };
+      handle.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!resize) return;
+      const { dir, startX, startY, rect } = resize;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const minW = 320, minH = 300, maxW = window.innerWidth - 16, maxH = window.innerHeight - 16;
+      let left = rect.left, top = rect.top, width = rect.width, height = rect.height;
+
+      if (dir.includes('e')) width = Math.min(Math.max(minW, rect.width + dx), window.innerWidth - rect.left - 8);
+      if (dir.includes('s')) height = Math.min(Math.max(minH, rect.height + dy), window.innerHeight - rect.top - 8);
+      if (dir.includes('w')) {
+        const nextW = Math.min(Math.max(minW, rect.width - dx), rect.right - 8);
+        left = rect.right - nextW;
+        width = nextW;
+      }
+      if (dir.includes('n')) {
+        const nextH = Math.min(Math.max(minH, rect.height - dy), rect.bottom - 8);
+        top = rect.bottom - nextH;
+        height = nextH;
+      }
+      width = Math.min(width, maxW);
+      height = Math.min(height, maxH);
+      panel.style.left = `${Math.round(left)}px`;
+      panel.style.top = `${Math.round(top)}px`;
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      panel.style.width = `${Math.round(width)}px`;
+      panel.style.height = `${Math.round(height)}px`;
+    });
+    const endResize = () => {
+      if (!resize) return;
+      resize = null;
+      const rect = panel.getBoundingClientRect();
+      save(KEY.pos, { left: Math.round(rect.left), top: Math.round(rect.top) });
+      save(KEY.size, { width: Math.round(rect.width), height: Math.round(rect.height) });
+    };
+    handle.addEventListener('pointerup', endResize);
+    handle.addEventListener('pointercancel', endResize);
+  });
+
+  window.addEventListener('resize', () => {
+    if (!panel.hidden && !panel.classList.contains('wide')) {
+      if (savedSize()) applySize(savedSize());
+      if (savedPos()) applyPos(savedPos());
+    }
+  });
 
   // chat: [{role:'user'|'bot'|'note', text, sources?, proposal?}]
   const chat = () => load(KEY.chat, []);
@@ -828,7 +991,12 @@
 
   function render() {
     const current = load(KEY.run);
-    $('fab').textContent = current && current.status === 'awaiting_user' ? 'Steer · your turn' : current && current.status === 'running' ? 'Steer · working…' : 'Steer';
+    const badge = $('fabBadge');
+    const isAwait = current && current.status === 'awaiting_user';
+    const isRun = current && current.status === 'running';
+    badge.hidden = !isAwait && !isRun;
+    badge.classList.toggle('await', !!isAwait);
+    $('fab').title = isAwait ? 'Tookie · your turn' : isRun ? 'Tookie · working…' : 'Open Tookie';
     if (panel.hidden) return;
     const body = $('body');
     const run = load(KEY.run);
@@ -843,12 +1011,14 @@
         ? `<div class="sources">Sources:${m.sources.map((s) => `<q>${esc(s.quote)}</q>— ${esc(s.title)}`).join('')}</div>` : '';
       return `<div class="msg ${m.role}">${esc(m.text)}${sources}</div>`;
     });
-    if (thinking) parts.push('<div class="msg bot typing" aria-label="Steer is thinking"><span></span><span></span><span></span></div>');
+    if (thinking) parts.push('<div class="msg bot typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>');
     if (apiRun) parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">${esc(apiRun.name)}</h4><span class="status running">Working</span></div>${callSteps(apiRun.log)}</div>`);
     if (run) parts.push(runCard(run));
-    parts.push(`<details ${chat().length ? '' : 'open'}><summary>Test a workflow (no AI needed)</summary>
-      ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
-    </details>`);
+    if (showWorkflows) {
+      parts.push(`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h4 style="margin:0">Test workflows (no AI needed)</h4><button class="b" id="closeWf">Close</button></div>
+        ${workflows.map((w) => `<div class="wf"><span>${esc(w.name)}</span><button class="b" data-example="${esc(w.id)}">Preview</button></div>`).join('') || '<div>Loading workflows…</div>'}
+      </div>`);
+    }
     body.innerHTML = parts.join('');
     body.scrollTop = body.scrollHeight;
   }
@@ -856,6 +1026,12 @@
   $('body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.id === 'closeWf') {
+      showWorkflows = false;
+      $('wfBtn').classList.remove('active');
+      render();
+      return;
+    }
     if (t.dataset.showPage != null) {
       const wf = workflows.find((w) => w.id === t.dataset.showPage);
       const p = JSON.parse(t.dataset.proposalParams || '{}');
@@ -864,6 +1040,8 @@
     }
     if (t.dataset.example) {
       const wf = workflows.find((w) => w.id === t.dataset.example);
+      showWorkflows = false;
+      $('wfBtn').classList.remove('active');
       pushChat({ role: 'bot', text: `Example run of "${wf.name}":`, proposal: { workflowId: wf.id, params: wf.example } });
       return;
     }
@@ -906,19 +1084,86 @@
   });
 
   let thinking = false;
+  let rec = null;
+  let listening = false;
+  const defaultPlaceholder = $('input').placeholder;
+
+  function setListening(on) {
+    listening = on;
+    const mic = $('mic');
+    mic.classList.toggle('listening', on);
+    mic.title = on ? 'Stop listening' : 'Speak your message';
+    $('input').placeholder = on ? 'Listening… speak now' : defaultPlaceholder;
+  }
+
   function setThinking(on) {
     thinking = on;
+    if (on && listening && rec) rec.stop();
     $('send').disabled = on;
     $('input').disabled = on;
+    $('mic').disabled = on;
     render();
     if (!on) $('input').focus();
   }
 
+  function autoSize() {
+    const el = $('input');
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    el.style.overflowY = el.scrollHeight > 140 ? 'auto' : 'hidden';
+  }
+  $('input').addEventListener('input', autoSize);
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    $('mic').hidden = true;
+  } else {
+    $('mic').addEventListener('click', () => {
+      if (thinking) return;
+      if (listening && rec) { rec.stop(); return; }
+      const baseText = $('input').value.trim();
+      rec = new SpeechRecognition();
+      rec.lang = 'en-US';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.onresult = (e) => {
+        const spoken = [...e.results].map((r) => r[0].transcript).join('').trim();
+        $('input').value = baseText ? `${baseText} ${spoken}` : spoken;
+        autoSize();
+      };
+      rec.onerror = (e) => {
+        if (e.error === 'aborted') return;
+        const msgs = {
+          'not-allowed': 'Microphone access was blocked. Allow mic permission in your browser.',
+          'service-not-allowed': 'Microphone access was blocked. Allow mic permission in your browser.',
+          'no-speech': 'No speech detected. Try again.',
+          network: 'Speech recognition hit a network error.',
+        };
+        pushChat({ role: 'note', text: msgs[e.error] || `Voice input error: ${e.error}` });
+      };
+      rec.onend = () => {
+        setListening(false);
+        rec = null;
+        if (!thinking) $('input').focus();
+      };
+      try {
+        rec.start();
+        setListening(true);
+      } catch (err) {
+        setListening(false);
+        rec = null;
+        pushChat({ role: 'note', text: `Couldn't start voice input: ${err.message}` });
+      }
+    });
+  }
+
   async function send() {
+    if (listening && rec) rec.stop();
     const input = $('input');
     const text = input.value.trim();
     if (!text || thinking) return;
     input.value = '';
+    autoSize();
     pushChat({ role: 'user', text });
     setThinking(true);
     const history = chat().filter((m) => m.role === 'user' || m.role === 'bot').map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '' }));
@@ -934,17 +1179,22 @@
       }
       if (!r.answer && !r.action) pushChat({ role: 'bot', text: r.reply || "I'm not sure how to help with that." });
     } catch (err) {
-      pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Test a workflow" below.` : `Something went wrong: ${err.message}` });
+      pushChat({ role: 'note', text: err.status === 503 ? `${err.message} You can still use "Workflows" at the top.` : `Something went wrong: ${err.message}` });
     } finally {
       setThinking(false);
     }
   }
   $('send').addEventListener('click', send);
-  $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+  $('input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
 
   // ---------- start ----------
   api('/api/workflows').then((list) => { workflows = list; render(); }).catch(() => {
-    pushChat({ role: 'note', text: `Can't reach the Steer server at ${BASE}.` });
+    pushChat({ role: 'note', text: `Can't reach the Tookie server at ${BASE}.` });
   });
   const resume = () => setTimeout(() => {
     const run = load(KEY.run);
