@@ -5,7 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, isConfigured } from './llm.js';
+import { loadConfig, isConfigured, friendlyError } from './llm.js';
 import { chatTurn, loadWorkflows, loadKnowledge } from './brain.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -55,14 +55,15 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const history = (body.messages || []).filter((m) => m && m.text).slice(-12);
       if (!history.length || history[history.length - 1].role !== 'user') return sendJson(res, 400, { message: 'Send at least one user message.' });
-      const result = await chatTurn(history);
+      const result = await chatTurn(history, { role: body.role });
       console.log(`[chat] intent=${result.intent} route=${result.timings.routeMs}ms${result.timings.answerMs ? ` answer=${result.timings.answerMs}ms` : ''}`);
       return sendJson(res, 200, result);
     }
     return sendJson(res, 404, { message: 'Not found' });
   } catch (err) {
     console.error(err);
-    return sendJson(res, err.status && err.status < 600 ? err.status : 500, { message: err.message || 'Server error' });
+    const fe = friendlyError(err);
+    return sendJson(res, fe.status, { message: fe.message });
   }
 });
 
