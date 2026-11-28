@@ -920,7 +920,7 @@
 
   let drag = null;
   header.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button') || panel.classList.contains('wide')) return;
+    if (e.button !== 0 || e.target.closest('button, select, input, textarea, a, label') || panel.classList.contains('wide')) return;
     const rect = panel.getBoundingClientRect();
     drag = { startX: e.clientX, startY: e.clientY, origLeft: rect.left, origTop: rect.top };
     header.classList.add('dragging');
@@ -941,7 +941,7 @@
   header.addEventListener('pointerup', endDrag);
   header.addEventListener('pointercancel', endDrag);
   header.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button') || panel.classList.contains('wide')) return;
+    if (e.target.closest('button, select, input, textarea, a, label') || panel.classList.contains('wide')) return;
     sessionStorage.removeItem(KEY.pos);
     sessionStorage.removeItem(KEY.size);
     applySize(null);
@@ -1189,6 +1189,8 @@
     $('fab').title = isAwait ? 'Tookie · your turn' : isRun ? 'Tookie · working…' : 'Open Tookie';
     if (panel.hidden) return;
     const body = $('body');
+    const prevTop = body.scrollTop;
+    const atBottom = body.scrollHeight - prevTop - body.clientHeight < 60;
     const run = load(KEY.run);
     const parts = chat().map((m, i) => {
       if (m.role === 'apirun') return apiRunEntry(m, i);
@@ -1219,7 +1221,7 @@
       </div>`);
     }
     body.innerHTML = parts.join('');
-    body.scrollTop = body.scrollHeight;
+    body.scrollTop = atBottom ? body.scrollHeight : prevTop;
   }
 
   $('body').addEventListener('click', (e) => {
@@ -1481,7 +1483,7 @@
   });
   const resume = () => setTimeout(() => {
     const run = load(KEY.run);
-    if (run && run.status === 'running') { panel.hidden = false; render(); runLoop(); }
+    if (run && run.status === 'running') { if (load(KEY.open) !== false) panel.hidden = false; render(); runLoop(); }
     if (run && run.status === 'awaiting_user') { run.status = 'running'; save(KEY.run, run); runLoop(); }
   }, 300);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resume); else resume();
