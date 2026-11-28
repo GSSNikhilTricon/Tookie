@@ -16,7 +16,7 @@
   const BASE = new URL(document.currentScript.src).origin;
   const STEP_DELAY = 450;          // pause between steps so people can follow along
   const FIND_TIMEOUT = 8000;       // how long to wait for an element or URL
-  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide', pos: 'steer.pos', size: 'steer.size', user: 'steer.user', program: 'steer.program' };
+  const KEY = { run: 'steer.run', chat: 'steer.chat', open: 'steer.open', wide: 'steer.wide', pos: 'steer.pos', size: 'steer.size', user: 'steer.user', program: 'steer.program', pins: 'steer.pins' };
   const USERS = [{ name: 'Emily Chen', role: 'employee' }, { name: 'Raj Patel', role: 'employee' }, { name: 'Marcus Reed', role: 'employee' }, { name: 'Laura Brennan', role: 'owner' }];
 
   // ---------- storage ----------
@@ -24,6 +24,8 @@
     try { return JSON.parse(sessionStorage.getItem(k)) ?? fallback; } catch { return fallback; }
   };
   const save = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+  const loadL = (k, fallback = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
+  const saveL = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -536,6 +538,8 @@
       return [name, v];
     }));
     const total = calc(rows);
+    const used = Object.values(fillDeep(spec.where || {}, ctx)).map((v) => String(v ?? '').trim()).filter((v) => v && norm(v) !== 'all');
+    ctx[spec.as + 'Filters'] = used.length ? ' · ' + used.join(', ') : '';
     if (!spec.groupBy) return total;
     // groupBy is a path, or { on: "{{param}}", paths: { Label: path } } so the user can pick the breakdown
     const g = spec.groupBy;
@@ -543,7 +547,8 @@
     const by = typeof g === 'string' ? fillTemplate(g, ctx) : (g.paths[Object.keys(g.paths).find((k) => norm(k) === norm(fillTemplate(g.on, ctx)))] || Object.values(g.paths)[0]);
     const groups = new Map();
     for (const r of rows) { const k = String(getPath(r, by) ?? '—') || '—'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
-    const sortKey = spec.sort || Object.keys(spec.metrics || { count: 1 })[0];
+    const pickMap = (o) => (o && typeof o === 'object' ? (o.paths[Object.keys(o.paths).find((k) => norm(k) === norm(fillTemplate(o.on, ctx)))] || Object.values(o.paths)[0]) : o);
+    const sortKey = pickMap(spec.sort) || Object.keys(spec.metrics || { count: 1 })[0];
     const out = [...groups].map(([group, list]) => ({ group, ...calc(list) })).sort((a, b) => b[sortKey] - a[sortKey]);
     out.total = total;
     return out;
@@ -680,6 +685,57 @@
     entry.log = apiRun.log;
     apiRun = null;
     pushChat(entry);
+  }
+
+  // Re-runs a read workflow without touching the chat (used by pinned dashboards).
+  async function runRead(workflow, params) {
+    const ctx = { ...resolveParams(params), __pick: {} };
+    await runItems(workflow.calls, ctx, { log: [] });
+    return buildResult(workflow, ctx);
+  }
+
+  // ---------- pinned dashboards ----------
+  // A pin stores only the workflow id and its params, never the data,
+  // so every view of the dashboard is fetched live.
+  const pins = () => loadL(KEY.pins, []);
+  const pinKey = (id, params) => id + ':' + JSON.stringify(params || {});
+  let showDash = false;
+  const dashData = {}; // pin id -> { status, result, message, at }
+  async function refreshPin(p) {
+    const wf = workflows.find((w) => w.id === p.workflowId);
+    if (!wf) { dashData[p.id] = { status: 'failed', message: 'This workflow no longer exists.' }; return render(); }
+    dashData[p.id] = { ...(dashData[p.id] || {}), status: 'loading' };
+    render();
+    try {
+      dashData[p.id] = { status: 'done', result: await runRead(wf, p.params), at: new Date().toISOString() };
+    } catch (err) {
+      dashData[p.id] = { status: 'failed', message: err.message };
+    }
+    render();
+  }
+  const refreshAll = () => Promise.all(pins().map(refreshPin));
+  function dashView() {
+    const list = pins();
+    const head = `<div class="dhead"><div><h3>My dashboard</h3><div class="mini">Live from Acme. Pin any chart from the chat to add it here.</div></div>
+      <div class="row">${list.length ? '<button class="b" id="dashRefresh">Refresh all</button>' : ''}<button class="b" id="dashClose">Back to chat</button></div></div>`;
+    if (!list.length) return head + `<div class="card"><div class="mini">Nothing pinned yet. Ask something like "pipeline by program" or "who has the most open conditions", then click Pin on the result.</div></div>`;
+    const cards = list.map((p) => {
+      const d = dashData[p.id] || { status: 'loading' };
+      const tools = `<div class="ptools"><button class="b s" data-prefresh="${esc(p.id)}" title="Refresh">↻</button><button class="b s" data-unpin="${esc(p.id)}" title="Remove from dashboard">✕</button></div>`;
+      if (!d.result) {
+        const msg = d.status === 'failed' ? `<div class="mini err">Couldn't load: ${esc(d.message)}</div>` : '<div class="mini">Loading…</div>';
+        return `<div class="card result"><div class="top"><h4>${esc(p.title)}</h4>${tools}</div>${msg}</div>`;
+      }
+      const when = d.status === 'loading' ? 'Refreshing…' : d.status === 'failed' ? `Refresh failed: ${esc(d.message)}` : `Updated ${ago(d.at)}`;
+      return resultCard(d.result).replace('</h4>', `</h4>${tools}`).replace(/<\/div>$/, `<div class="mini" style="margin-top:4px">${when}</div></div>`);
+    }).join('');
+    return head + `<div class="dash">${cards}</div>`;
+  }
+  function openDash(on) {
+    showDash = on;
+    $('dashBtn').classList.toggle('active', on);
+    if (on) { setWide(true); refreshAll(); }
+    render();
   }
 
   // ---------- backend ----------
@@ -835,6 +891,13 @@
       table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
       table.t th { text-align: left; background: #f3f5f8; color: #5d6878; font-weight: 600; padding: 6px 8px; white-space: nowrap; }
       table.t td { padding: 6px 8px; border-top: 1px solid #eef0f3; vertical-align: top; color: #1c2430; }
+      .dhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+      .dhead h3 { margin: 0 0 2px; font-size: 16px; }
+      .dash { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+      .dash .card { margin: 0; }
+      .ptools { display: flex; gap: 4px; }
+      .b.s { padding: 2px 8px; font-size: 12px; }
+      .result .top h4 { flex: 1; }
       .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 10px; }
       .tile { border: 1px solid #e3e7ee; border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
       .tile .tv { font-size: 17px; font-weight: 700; } .tile .tl { font-size: 11px; color: #5d6878; margin-top: 2px; }
@@ -959,6 +1022,7 @@
         <div class="hbtns">
           <select id="who" title="Sign in as (demo)"></select>
           <button class="b icon-btn" id="refreshBtn" title="Reset chat / reconnect">↻</button>
+          <button class="b icon-btn" id="dashBtn" title="My dashboard" aria-label="My dashboard"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="11" width="3" height="6"/><rect x="11" y="7" width="3" height="10"/><rect x="16" y="13" width="3" height="4"/></svg></button>
           <button class="b" id="wfBtn" title="Test workflows">Workflows</button>
           <button class="b icon-btn" id="wide" title="Maximize">⤢</button>
           <button class="b icon-btn" id="close" title="Close">✕</button>
@@ -1048,6 +1112,7 @@
       applyPos(savedPos());
     }
   };
+  $('dashBtn').addEventListener('click', () => openDash(!showDash));
   $('wide').addEventListener('click', () => setWide(!panel.classList.contains('wide')));
   setWide(!!load(KEY.wide));
   let showWorkflows = false;
@@ -1204,7 +1269,12 @@
 
   function apiRunEntry(m, i) {
     if (m.status === 'done') {
-      return resultCard(m.result);
+      let card = resultCard(m.result);
+      if (m.kind === 'read' && m.result.type === 'table') {
+        const pinned = pins().some((p) => p.key === pinKey(m.workflowId, m.params));
+        card = card.replace('</h4>', `</h4><button class="b s pinb" data-pin="${i}" ${pinned ? 'disabled' : ''}>${pinned ? 'Pinned ✓' : '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><line x1="12" y1="13" x2="12" y2="20"/></svg>Pin'}</button>`);
+      }
+      return card;
     }
     if (m.status === 'choose') {
       return `<div class="card"><h4>${esc(m.name)}</h4><div style="margin-bottom:8px">${esc(m.message)}</div>
@@ -1327,6 +1397,7 @@
     $('fab').title = isAwait ? 'Tookie · your turn' : isRun ? 'Tookie · working…' : 'Open Tookie';
     if (panel.hidden) return;
     const body = $('body');
+    if (showDash) { body.innerHTML = dashView(); return; }
     const prevTop = body.scrollTop;
     const atBottom = body.scrollHeight - prevTop - body.clientHeight < 60;
     const run = load(KEY.run);
@@ -1385,6 +1456,17 @@
   $('body').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.id === 'dashClose') return openDash(false);
+    if (t.id === 'dashRefresh') return refreshAll();
+    if (t.dataset.prefresh) { const p = pins().find((x) => x.id === t.dataset.prefresh); if (p) refreshPin(p); return; }
+    if (t.dataset.unpin) { saveL(KEY.pins, pins().filter((x) => x.id !== t.dataset.unpin)); delete dashData[t.dataset.unpin]; render(); return; }
+    if (t.dataset.pin != null) {
+      const m = chat()[Number(t.dataset.pin)];
+      const key = pinKey(m.workflowId, m.params);
+      if (!pins().some((p) => p.key === key)) saveL(KEY.pins, [...pins(), { id: 'p' + Date.now().toString(36), key, workflowId: m.workflowId, params: m.params, title: m.result.title }]);
+      pushChat({ role: 'note', text: `Pinned "${m.result.title}" to your dashboard.` });
+      return;
+    }
     if (t.id === 'closeWf') {
       showWorkflows = false;
       $('wfBtn').classList.remove('active');
@@ -1561,6 +1643,7 @@
 
   async function send() {
     if (listening && rec) rec.stop();
+    if (showDash && $('input').value.trim()) openDash(false);
     const input = $('input');
     const text = input.value.trim();
     if (!text || thinking) return;
