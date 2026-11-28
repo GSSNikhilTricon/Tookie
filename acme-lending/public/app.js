@@ -104,9 +104,8 @@ function renderHeader(active) {
       ${link('/loans', 'loans', 'Loans')}
       ${link('/loans/new/program', 'new', 'New loan')}
       ${link('/settings', 'settings', 'Settings')}
-      <button class="theme-toggle" id="theme-toggle" type="button" title="Switch between dark and light mode" aria-label="Switch between dark and light mode">
+      <button class="theme-toggle" id="theme-toggle" type="button" title="${isDark ? 'Switch to light mode' : 'Switch to dark mode'}" aria-label="${isDark ? 'Switch to light mode' : 'Switch to dark mode'}">
         <span class="theme-icon">${isDark ? '☀️' : '🌙'}</span>
-        <span class="theme-label">${isDark ? 'Light mode' : 'Dark mode'}</span>
       </button>
     </nav>`;
 

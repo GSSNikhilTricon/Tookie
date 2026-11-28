@@ -773,7 +773,7 @@
       .penguin-avatar { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 1px solid #dde1e7; flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; margin-top: 2px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
       .penguin-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
       .msg { padding: 9px 12px; border-radius: 10px; max-width: 92%; line-height: 1.45; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-      .msg.user { background: #1f5eff; color: #fff; align-self: flex-end; }
+      .msg.user { background: #1e293b; color: #fff; align-self: flex-end; border-radius: 14px 14px 3px 14px; }
       .msg.bot { background: #fff; border: 1px solid #e3e6eb; color: #1c2430; align-self: flex-start; flex: 1; }
       .msg.note { background: #fff6e0; color: #6b4a00; border: 1px solid #fde68a; border-radius: 10px; align-self: stretch; font-size: 13px; }
       .typing { display: flex; gap: 4px; padding: 8px 12px; background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; }
@@ -945,7 +945,7 @@
       <header>
         <div class="hdr-left">
           <div class="hdr-avatar"><img src="${BASE}/tookie-icon.png" alt="🐧"></div>
-          <div class="hdr-info"><b>Tookie</b><small>AI Loan Assistant</small></div>
+          <div class="hdr-info"><b>Tookie</b></div>
         </div>
         <div class="hbtns">
           <select id="who" title="Sign in as (demo)" style="font-size:12px;border-radius:6px;padding:3px;max-width:120px"></select>
@@ -1195,8 +1195,7 @@
 
   function apiRunEntry(m, i) {
     if (m.status === 'done') {
-      const steps = `<details style="margin-top:6px"><summary>${m.kind === 'read' ? 'How I got this' : 'What I did'} (${m.log.length} API calls, no page changes)</summary>${callSteps(m.log)}</details>`;
-      return resultCard(m.result).replace(/<\/div>$/, `${steps}</div>`);
+      return resultCard(m.result);
     }
     if (m.status === 'choose') {
       return `<div class="card"><h4>${esc(m.name)}</h4><div style="margin-bottom:8px">${esc(m.message)}</div>
